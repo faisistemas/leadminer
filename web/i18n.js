@@ -30,7 +30,7 @@
     'Mapa': 'Map', 'Avaliações': 'Reviews', 'Sites & redes': 'Sites & socials', 'Sites &amp; redes': 'Sites & socials',
     '★ Lead em destaque': '★ Featured lead', 'O melhor lead da caçada aparece aqui.': 'The best lead of the hunt shows up here.', '⌁ Ao vivo': '⌁ Live', 'Ao vivo': 'Live',
     'nuvem · Supabase': 'cloud · Supabase', 'Supabase off': 'Supabase off',
-    '◉ LeadMiner pronto. Monte uma caçada à esquerda.': '◉ LeadMiner ready. Set up a hunt on the left.', '☁ Painel na nuvem conectado ao Supabase.': '☁ Cloud dashboard connected to Supabase.', 'Servidor do LeadMiner não respondeu': 'The LeadMiner server did not respond',
+    '◉ LeadMiner pronto. Monte uma caçada à esquerda.': '◉ LeadMiner ready. Set up a hunt on the left.', '☁ Painel na nuvem conectado ao Supabase.': '☁ Cloud dashboard connected to Supabase.', '⚠ Nuvem Vercel sem Supabase configurado (defina SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY).': '⚠ Vercel cloud without Supabase configured (set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY).', '🧾 Link do diagnóstico pronto!': '🧾 Diagnosis link ready!', '📤 Diagnóstico enviado': '📤 Diagnosis sent', 'Servidor do LeadMiner não respondeu': 'The LeadMiner server did not respond',
     '🔥 quente': '🔥 hot', '🔥 Quentes': '🔥 Hot', '🌤 Mornos': '🌤 Warm', '🧊 Frios': '🧊 Cold', 'quente': 'hot', 'morno': 'warm', 'frio': 'cold', 'quentes': 'hot', 'Quentes': 'Hot', 'Mornos': 'Warm', 'Frios': 'Cold',
     'LEADS QUENTES': 'HOT LEADS', 'encontrados': 'found', 'do total': 'of total', 'contato direto': 'direct contact', 'sem site próprio': 'no own website', 'com Instagram': 'with Instagram', 'Score médio': 'Average score', 'nota média': 'average rating',
     'Sem site': 'No website', 'E-mails': 'Emails', 'WhatsApp': 'WhatsApp',

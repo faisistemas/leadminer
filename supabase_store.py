@@ -7,8 +7,11 @@ import csv
 import io
 import json
 import os
+import queue
 import re
 import sqlite3
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -101,6 +104,135 @@ def city_of(d):
         return a["city"]
     m = re.search(r",\s*([^,]+?)\s*-\s*[A-Z]{2}\b", d.get("address") or "")
     return m.group(1).strip() if m else ""
+
+
+OVERPASS_MIRRORS = (
+    "https://overpass.openstreetmap.fr/api/interpreter",
+    "https://overpass-api.de/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+)
+SKIP_BAIRRO = re.compile(r"^(condom|cooperativa|loteamento|residencial|conjunto habitacional)", re.I)
+
+
+def fetch_cities(query_str):
+    """Busca municípios brasileiros no Nominatim (OpenStreetMap), sem duplicados."""
+    q_txt = (query_str or "").strip()
+    if len(q_txt) < 2:
+        return []
+    for extra in ({"featureType": "city"}, {}):
+        params = {
+            "format": "json", "countrycodes": "br", "addressdetails": "1",
+            "limit": "10", "q": q_txt, **extra,
+        }
+        url = "https://nominatim.openstreetmap.org/search?" + urllib.parse.urlencode(params)
+        req = urllib.request.Request(url, headers={"User-Agent": "LeadMinerCRM/1.0"})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            items = json.loads(r.read() or b"[]")
+        out, seen = [], set()
+        for it in items:
+            addr = it.get("address") or {}
+            city = addr.get("city") or addr.get("town") or addr.get("municipality") or (it.get("display_name") or "").split(",")[0]
+            st = addr.get("state") or ""
+            lbl = ", ".join(x for x in (city, st, "BR") if x)
+            if not lbl or lbl in seen:
+                continue
+            seen.add(lbl)
+            out.append({"label": lbl, "lat": str(it.get("lat") or ""), "lon": str(it.get("lon") or ""), "country": "BR"})
+            if len(out) >= 7:
+                break
+        if out:
+            return out
+    return []
+
+
+def fetch_bairros(city, lat, lon, wait=25.0):
+    """Busca bairros da cidade no Overpass API (OpenStreetMap) com cache opcional no Supabase."""
+    if not lat or not lon:
+        raise ValueError("latitude e longitude obrigatórias")
+    lat_f, lon_f = float(lat), float(lon)
+    cache_key = "bairros:" + (re.sub(r"[^a-z0-9]+", "-", fold(city or f"{lat_f},{lon_f}")).strip("-")[:80] or "city")
+    if is_configured():
+        try:
+            cached = rest("GET", "garimpo_settings", params={"id": f"eq.{cache_key}", "select": "value"})
+            if cached and isinstance(cached[0].get("value"), list) and cached[0]["value"]:
+                return cached[0]["value"]
+        except Exception:
+            pass
+    query = (
+        f'[out:json][timeout:20];is_in({lat_f},{lon_f})->.x;'
+        'area.x["admin_level"="8"]["boundary"="administrative"]->.a;'
+        'node["place"~"^(suburb|neighbourhood|quarter)$"](area.a);out;'
+    )
+    box = queue.Queue()
+
+    def go(url):
+        try:
+            body = urllib.parse.urlencode({"data": query}).encode("utf-8")
+            req = urllib.request.Request(
+                url,
+                data=body,
+                method="POST",
+                headers={
+                    "Content-Type": "application/x-www-form-urlencoded",
+                    "User-Agent": "LeadMinerCRM/1.0",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=max(3.0, wait - 1.0)) as r:
+                raw = r.read()
+                if not raw or not raw.lstrip().startswith(b"{"):
+                    box.put((url, None))
+                    return
+                els = json.loads(raw).get("elements")
+            box.put((url, els if isinstance(els, list) else None))
+        except Exception:
+            box.put((url, None))
+
+    for u in OVERPASS_MIRRORS:
+        threading.Thread(target=go, args=(u,), daemon=True).start()
+
+    deadline = time.time() + wait
+    els = None
+    for _ in OVERPASS_MIRRORS:
+        rem = deadline - time.time()
+        if rem <= 0:
+            break
+        try:
+            _, cand = box.get(timeout=max(0.2, rem))
+        except queue.Empty:
+            break
+        if cand is not None:
+            els = cand
+            break
+
+    if els is None:
+        raise RuntimeError("OpenStreetMap não respondeu a tempo")
+
+    city0 = fold((city or "").split(",")[0])
+    rank = {"suburb": 0, "quarter": 1, "neighbourhood": 2}
+    best = {}
+    for el in els:
+        t = el.get("tags") or {}
+        name = (t.get("name") or "").strip()
+        if not name or SKIP_BAIRRO.match(name) or fold(name) == city0:
+            continue
+        c = el if "lat" in el else (el.get("center") or {})
+        if "lat" not in c or "lon" not in c:
+            continue
+        kind = t.get("place") or t.get("admin_level")
+        k = fold(name)
+        if k not in best or rank.get(kind, 9) < best[k][0]:
+            best[k] = (rank.get(kind, 9), {"name": name, "lat": round(float(c["lat"]), 6), "lon": round(float(c["lon"]), 6), "kind": kind})
+    out = [v[1] for v in best.values()]
+    main = [b for b in out if b["kind"] == "suburb"]
+    result = sorted(main if len(main) >= 5 else out, key=lambda b: fold(b["name"]))
+    if result and is_configured():
+        try:
+            upsert("garimpo_settings", [{"id": cache_key, "value": result, "updated_at": now()}], on_conflict="id")
+        except Exception:
+            pass
+    return result
 
 
 def rest(method, table_or_path, params=None, body=None, prefer=None, timeout=25, extra_headers=None):

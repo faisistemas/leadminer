@@ -90,25 +90,15 @@ class handler(BaseHTTPRequestHandler):
                     return self._send(404, {"error": "diagnóstico não encontrado"})
                 return self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
             if p == "/api/cities":
-                q = (qs.get("q", [""])[0] or "").strip()
-                if len(q) < 2:
-                    return self._send(200, [])
-                url = "https://nominatim.openstreetmap.org/search?" + urllib.parse.urlencode({
-                    "format": "json", "countrycodes": "br", "addressdetails": "1", "limit": "7", "q": q,
-                })
-                req = urllib.request.Request(url, headers={"User-Agent": "LeadMinerCRM/1.0"})
-                with urllib.request.urlopen(req, timeout=8) as r:
-                    items = json.loads(r.read() or b"[]")
-                out = []
-                for it in items:
-                    addr = it.get("address") or {}
-                    city = addr.get("city") or addr.get("town") or addr.get("municipality") or (it.get("display_name") or "").split(",")[0]
-                    st = addr.get("state") or ""
-                    lbl = ", ".join(x for x in (city, st, "BR") if x)
-                    out.append({"label": lbl, "lat": str(it.get("lat") or ""), "lon": str(it.get("lon") or ""), "country": "BR"})
-                return self._send(200, out)
+                return self._send(200, sb.fetch_cities(qs.get("q", [""])[0]))
             if p == "/api/bairros":
-                return self._send(501, {"error": "A busca de bairros e raspagem rodam no LeadMiner local (python garimpo.py)."})
+                g = lambda k: qs.get(k, [""])[0]
+                try:
+                    return self._send(200, sb.fetch_bairros(g("city"), g("lat"), g("lon")))
+                except ValueError as e:
+                    return self._send(422, {"error": str(e)})
+                except Exception as e:
+                    return self._send(502, {"error": str(e)[:300]})
             if p == "/api/gowa/qr":
                 return self._send(503, {"error": "O Go WhatsApp roda localmente no seu computador (python garimpo.py). Para disparos na nuvem, use a aba Evolution (VPS)."})
             return self._send(404, {"error": "rota desconhecida"})
@@ -139,14 +129,47 @@ class handler(BaseHTTPRequestHandler):
                 if not rows:
                     return self._send(404, {"error": "lead não existe"})
                 r = rows[0]
+                d = sb._json_load(r.get("data"), {})
+                i = sb._json_load(r.get("intel"), {})
                 slug = r.get("diag_slug")
                 if not slug:
-                    d = sb._json_load(r.get("data"), {})
                     import hashlib
                     base = re.sub(r"[^a-z0-9]+", "-", sb.fold(d.get("title") or "diag")).strip("-")[:40] or "diag"
                     slug = f"{base}-{hashlib.sha256(key.encode()).hexdigest()[:7]}"
+                if b.get("send"):
+                    cfg = sb.get_settings()
+                    if cfg.get("terms_version") != sb.TERMS_VERSION:
+                        return self._send(403, {"error": "Leia e aceite o aviso importante antes de usar o WhatsApp."})
+                    if cfg.get("provider") != "evolution":
+                        return self._send(409, {"error": "No painel da nuvem, configure Evolution (VPS) ou envie pelo LeadMiner local."})
+                    number = i.get("wa") or i.get("tel")
+                    if not number:
+                        return self._send(409, {"error": "lead sem número"})
+                    host = self.headers.get("Host") or ""
+                    base_url = (cfg.get("diag_base") or (f"https://{host}/diagnostico" if host else "")).rstrip("/")
+                    url = f"{base_url}/{slug}/" if base_url else f"/diagnostico/{slug}/"
+                    txt = (f"Prontinho! Aqui está o diagnóstico gratuito de {d.get('title') or 'seu negócio'}, "
+                           f"com os gráficos e tudo que dá pra melhorar no Google e no ChatGPT:\n\n{url}\n\n"
+                           "Abre no celular mesmo. Qualquer dúvida é só me chamar aqui.")
+                    inst = urllib.parse.quote(cfg.get("evo_instance") or "", safe="")
+                    code, data = sb.evo_req("POST", f"/message/sendText/{inst}", {"number": re.sub(r"\D", "", number), "text": txt}, cfg=cfg, timeout=30)
+                    if code >= 400 or code == 0:
+                        return self._send(502, {"error": f"Evolution {code}: {json.dumps(data, ensure_ascii=False)[:200]}"})
+                    mid = (data.get("key") or {}).get("id", "") if isinstance(data, dict) else ""
+                    if mid:
+                        sb.upsert("garimpo_wa_msgs", [{"id": mid, "key": key, "sent_at": sb.now()}], on_conflict="id")
+                    sb.rest("POST", "garimpo_outreach", body=[{
+                        "key": key, "phone": number, "text": txt, "status": "enviado", "created": sb.now(), "sent_at": sb.now(), "error": "",
+                    }], prefer="return=minimal")
+                    pipe = "negociando" if r.get("pipeline") in ("novo", "contatado") else r.get("pipeline")
+                    sb.rest("PATCH", "garimpo_leads", params={"key": f"eq.{key}"}, body={
+                        "diag_slug": slug, "diag_sent": sb.now(), "diag_state": "enviado", "wa_out": sb.now(), "pipeline": pipe, "updated": sb.now(),
+                    }, prefer="return=minimal")
+                    lead = sb.patch_lead(key, {"wa_out": True})
+                    return self._send(200, {"ok": True, "url": url, "lead": lead})
                 sb.rest("PATCH", "garimpo_leads", params={"key": f"eq.{key}"}, body={"diag_slug": slug, "diag_state": "pronto", "updated": sb.now()}, prefer="return=minimal")
-                return self._send(200, {"ok": True, "url": f"/diagnostico/{slug}/"})
+                lead = sb.patch_lead(key, {})
+                return self._send(200, {"ok": True, "url": (lead or {}).get("diag", {}).get("url") or f"/diagnostico/{slug}/", "lead": lead})
             if p == "/api/wa/settings":
                 cfg = sb.get_settings()
                 for k in ("evo_url", "evo_instance", "start", "end", "me_name", "me_agency", "me_city", "me_link",

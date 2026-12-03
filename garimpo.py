@@ -63,22 +63,26 @@ def engine_alive():
         return False
 
 
+_engine_lock = threading.Lock()
+
+
 def ensure_engine():
-    if engine_alive():
-        return True
-    eng_py = os.path.join(KIT, "scripts", "engine.py")
-    if not os.path.isfile(eng_py):
-        return False
-    env_file = os.path.join(KIT, ".env")
-    with open(env_file, "w", encoding="utf-8") as f:
-        f.write(f"SCRAPER_PORT={ENGINE_PORT}\n")
-    log("ligando o motor de raspagem…")
-    subprocess.run([sys.executable, eng_py, "start"], cwd=KIT)
-    for _ in range(30):
+    with _engine_lock:
         if engine_alive():
             return True
-        time.sleep(1)
-    return False
+        eng_py = os.path.join(KIT, "scripts", "engine.py")
+        if not os.path.isfile(eng_py):
+            return False
+        env_file = os.path.join(KIT, ".env")
+        with open(env_file, "w", encoding="utf-8") as f:
+            f.write(f"SCRAPER_PORT={ENGINE_PORT}\n")
+        log("ligando o motor de raspagem…")
+        subprocess.run([sys.executable, eng_py, "start"], cwd=KIT)
+        for _ in range(30):
+            if engine_alive():
+                return True
+            time.sleep(1)
+        return False
 
 
 # ───────────────────────── Banco ─────────────────────────
@@ -532,15 +536,18 @@ def wa_provider():
 
 
 def ack_of(row):
-    """Recibo da última mensagem enviada pelo Garimpo: enviada, entregue, lida ou sem entrega (só no gateway local)."""
+    """Recibo da última mensagem enviada pelo LeadMiner: enviada, entregue, lida ou sem entrega (só no gateway local)."""
     if not row:
         return None
     if row["read_at"]:
         st = "lida"
     elif row["delivered_at"]:
         st = "entregue"
-    elif wa_provider() == "gowa" and row["sent_at"] and (datetime.now() - datetime.fromisoformat(row["sent_at"])).total_seconds() > 900:
-        st = "sem_entrega"  # 15 min sem confirmação: celular desligado ou número errado
+    elif wa_provider() == "gowa" and row["sent_at"]:
+        try:
+            st = "sem_entrega" if (datetime.now() - datetime.fromisoformat(row["sent_at"])).total_seconds() > 900 else "enviada"
+        except ValueError:
+            st = "enviada"
     else:
         st = "enviada"
     return {"state": st, "sent": row["sent_at"], "delivered": row["delivered_at"], "read": row["read_at"]}
@@ -622,8 +629,9 @@ STAGES = {"queued": "Na fila", "search": "Varrendo o mapa", "reviews": "Lendo av
 
 
 # ───────────────────────── Bairros (OpenStreetMap, grátis) ─────────────────────────
-OVERPASS = ("https://overpass-api.de/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
-            "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter")
+OVERPASS = ("https://overpass.openstreetmap.fr/api/interpreter", "https://overpass-api.de/api/interpreter",
+            "https://maps.mail.ru/osm/tools/overpass/api/interpreter", "https://overpass.private.coffee/api/interpreter",
+            "https://overpass.kumi.systems/api/interpreter")
 SKIP_BAIRRO = re.compile(r"^(condom|cooperativa|loteamento|residencial|conjunto habitacional)", re.I)
 
 
@@ -1130,6 +1138,8 @@ def wa_save(cfg):
         os.chmod(SETTINGS_PATH, 0o600)  # a API key fica só para o seu usuário
     except OSError:
         pass
+    _profile_cache["m"] = None
+    _prov_cache["m"] = None
     _sb_dirty.set()
 
 
@@ -2089,10 +2099,14 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/support":
             return self.send(200, {k: SUPPORT[k] for k in ("nome", "chave", "copia")})
         if p == "/api/cities":
+            q_txt = qs.get("q", [""])[0]
             try:
-                return self.send(200, engine_req("GET", "/api/v1/cities?q=" + urllib.parse.quote(qs.get("q", [""])[0])))
+                return self.send(200, engine_req("GET", "/api/v1/cities?q=" + urllib.parse.quote(q_txt)))
             except Exception as e:
-                return self.send(502, {"error": str(e)})
+                try:
+                    return self.send(200, supabase_store.fetch_cities(q_txt))
+                except Exception:
+                    return self.send(502, {"error": str(e)})
         if p.startswith("/diagnostico/"):
             rel = p[len("/diagnostico/"):]
             base = os.path.join(ROOT, "web", "brand") if rel.startswith("_assets/") else DIAG_DIR

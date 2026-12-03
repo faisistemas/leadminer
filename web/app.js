@@ -142,7 +142,7 @@ function renderProgress() {
   const sw = h ? sweepsOf(h.id) : [], curS = sw.find(x => x.status === 'rodando'), doneS = sw.filter(x => !['fila', 'rodando'].includes(x.status)).length;
   $('#ptitle').textContent = h ? (sw.length > 1 ? `#${h.id} · ${h.keywords.join(', ')} · 🏘 ${doneS}/${sw.length}${curS ? ' · ' + curS.bairro : ''} · ${fmt(h.places)} leads` : `#${h.id} · ${h.keywords.join(', ')}${h.city ? ' · ' + h.city.split(',')[0] : ''} · ${fmt(h.places)} lugares`) : 'Nenhuma caçada ainda';
   $('#stopBtn').hidden = !running;
-  $('#stopBtn').onclick = async () => { if (confirm('Parar essa caçada? Os leads já achados ficam.')) await api('DELETE', '/api/hunts/' + h.id); };
+  $('#stopBtn').onclick = async () => { if (confirm('Parar essa caçada? Os leads já achados ficam.')) { try { await api('DELETE', '/api/hunts/' + h.id); } catch (er) { toast('Erro: ' + er.message); } } };
 }
 function renderTop5() {
   const top = visible().filter(l => !l.intel.closed && !l.client).sort((a, b) => b.intel.score - a.intel.score).slice(0, 6);
@@ -439,8 +439,8 @@ function openLead(key) {
   $('#dclose').onclick = closeLead;
   $('#copyP').onclick = () => { copyText($('#pitch').value); toast('Copiado ✓'); };
   $('#dgCopy').onclick = () => { copyText(l.diag.url); toast('Link do diagnóstico copiado'); };
-  $('#dgGen').onclick = async () => { try { await api('POST', '/api/leads/' + encodeURIComponent(key) + '/diag', {}); toast('🧠 Claude montando o diagnóstico…'); } catch (er) { toast('Erro: ' + er.message); } };
-  const dgSend = $('#dgSend'); if (dgSend) dgSend.onclick = async () => { if (!confirm('Gerar o diagnóstico com o Claude e mandar o link agora pelo WhatsApp?')) return; try { await api('POST', '/api/leads/' + encodeURIComponent(key) + '/diag', { send: true }); toast('🧾 Gerando e enviando…'); } catch (er) { toast('Erro: ' + er.message); } };
+  $('#dgGen').onclick = async () => { try { const r = await api('POST', '/api/leads/' + encodeURIComponent(key) + '/diag', {}); if (r.lead) { S.leads.set(key, r.lead); openLead(key); } toast(S.cloud ? '🧾 Link do diagnóstico pronto!' : '🧠 Claude montando o diagnóstico…'); } catch (er) { toast('Erro: ' + er.message); } };
+  const dgSend = $('#dgSend'); if (dgSend) dgSend.onclick = async () => { if (!confirm('Gerar o diagnóstico com o Claude e mandar o link agora pelo WhatsApp?')) return; try { const r = await api('POST', '/api/leads/' + encodeURIComponent(key) + '/diag', { send: true }); if (r.lead) { S.leads.set(key, r.lead); openLead(key); } toast(r.lead ? '📤 Diagnóstico enviado' : '🧾 Gerando e enviando…'); } catch (er) { toast('Erro: ' + er.message); } };
   const linkP = $('#linkP'); if (linkP) linkP.onclick = () => copyLink(key, $('#pitch').value);
   const sendG = $('#sendG'); if (sendG) sendG.onclick = async () => {
     if (!confirm('Enviar agora esta mensagem pelo seu WhatsApp?\n\n' + $('#pitch').value)) return;
@@ -634,7 +634,7 @@ async function boot() {
     const run = st.hunts.find(h => h.status === 'rodando'); if (run) S.hunt = String(run.id);
   } catch (e) { toast('Servidor do LeadMiner não respondeu'); }
   renderAll(); setTimeout(() => fitMap(true), 300);
-  feedLine({ t: new Date().toLocaleTimeString('pt-BR'), text: S.cloud ? '☁ Painel na nuvem conectado ao Supabase.' : '◉ LeadMiner pronto. Monte uma caçada à esquerda.', tone: 'stage' });
+  feedLine({ t: new Date().toLocaleTimeString('pt-BR'), text: S.cloud ? (S.sbOk ? '☁ Painel na nuvem conectado ao Supabase.' : '⚠ Nuvem Vercel sem Supabase configurado (defina SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY).') : '◉ LeadMiner pronto. Monte uma caçada à esquerda.', tone: S.cloud && !S.sbOk ? 'bad' : 'stage' });
   if (S.cloud) {
     setInterval(async () => {
       try {
@@ -831,18 +831,18 @@ document.addEventListener('click', async e => {
   if (kb) {
     e.stopPropagation(); e.preventDefault();
     const key = kb.dataset.kwant || kb.dataset.kreply, l = S.leads.get(key); if (!l) return;
-    if (kb.dataset.kreply) { l.pipeline = 'negociando'; renderKanban(); await api('PATCH', '/api/leads/' + encodeURIComponent(key), { pipeline: 'negociando' }); toast('💬 Movido para Negociando'); return; }
+    if (kb.dataset.kreply) { const prev = l.pipeline; l.pipeline = 'negociando'; renderKanban(); try { await api('PATCH', '/api/leads/' + encodeURIComponent(key), { pipeline: 'negociando' }); toast('💬 Movido para Negociando'); } catch (er) { l.pipeline = prev; renderKanban(); toast('Erro: ' + er.message); } return; }
     if (S.wa?.state !== 'conectado') return toast('O WhatsApp não está conectado');
     if (!confirm(`${l.data.title} pediu o diagnóstico?\n\nO Claude monta a página e o link é enviado agora pelo seu WhatsApp.`)) return;
-    try { await api('POST', '/api/leads/' + encodeURIComponent(key) + '/diag', { send: true }); toast('🧾 Gerando e enviando o diagnóstico…'); } catch (er) { toast('Erro: ' + er.message); }
+    try { const r = await api('POST', '/api/leads/' + encodeURIComponent(key) + '/diag', { send: true }); if (r.lead) { S.leads.set(key, r.lead); renderSoft(); } toast(r.lead ? '📤 Diagnóstico enviado' : '🧾 Gerando e enviando o diagnóstico…'); } catch (er) { toast('Erro: ' + er.message); }
     return;
   }
   const t = e.target.closest('[data-mkcli],[data-recheck],[data-open],[data-plan],[data-uncli]'); if (!t) return;
   e.stopPropagation();
   const k = t.dataset.mkcli || t.dataset.recheck || t.dataset.open || t.dataset.plan || t.dataset.uncli;
   if (t.dataset.open) return openLead(k);
-  if (t.dataset.mkcli || t.dataset.uncli) { const out = await api('PATCH', '/api/leads/' + encodeURIComponent(k), { client: !!t.dataset.mkcli }); S.leads.set(k, out); if (t.dataset.mkcli) { S.findOk = true; toast('🛡 Blindagem ligada'); } renderShield(); renderKpis(); return; }
-  if (t.dataset.recheck) { const h = await api('POST', '/api/clients/recheck', { keys: [k] }); S.hunts.set(h.id, h); toast('↻ Re-checando…'); renderShield(); return; }
+  if (t.dataset.mkcli || t.dataset.uncli) { try { const out = await api('PATCH', '/api/leads/' + encodeURIComponent(k), { client: !!t.dataset.mkcli }); S.leads.set(k, out); if (t.dataset.mkcli) { S.findOk = true; toast('🛡 Blindagem ligada'); } renderShield(); renderKpis(); } catch (er) { toast('Erro: ' + er.message); } return; }
+  if (t.dataset.recheck) { try { const h = await api('POST', '/api/clients/recheck', { keys: [k] }); S.hunts.set(h.id, h); toast('↻ Re-checando…'); renderShield(); } catch (er) { toast('Erro: ' + er.message); } return; }
   if (t.dataset.plan) {
     openLead(k); S.aiBusy.add(k);
     $('#aiOut').innerHTML = '<div class="aibox"><div class="thinking"><i></i><i></i><i></i>Claude montando o plano de blindagem…</div></div>'; $('#aiBtn').disabled = true;
@@ -860,11 +860,19 @@ document.addEventListener('click', async e => {
 const DAYS = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
 function fmtTs(ts) { if (!ts) return ''; const d = new Date(ts); return isNaN(d) ? ts : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); }
 function paintWaDot() { const st = S.wa?.state; $('#waDot').className = 'dot ' + (st === 'conectado' ? 'on' : st && st !== 'desconfigurado' ? 'off' : ''); }
-async function loadWa() { try { const r = await api('GET', '/api/wa'); S.queue = r.queue; delete r.queue; S.wa = r; paintWaDot(); if (S.view === 'wa') renderWa(true); if (!S.onboarded) { S.onboarded = true; onboard(); } } catch (e) {} }
-async function loadQueue() { try { const r = await api('GET', '/api/wa'); S.queue = r.queue; delete r.queue; S.wa = r; renderQueue(); renderWaStatus(); } catch (e) {} }
+async function loadWa() { try { const r = await api('GET', '/api/wa'); S.waErr = ''; S.queue = r.queue; delete r.queue; S.wa = r; paintWaDot(); if (S.view === 'wa') renderWa(true); if (!S.onboarded) { S.onboarded = true; onboard(); } } catch (e) { S.waErr = e.message || 'WhatsApp indisponível'; if (S.view === 'wa') renderWa(); } }
+async function loadQueue() { try { const r = await api('GET', '/api/wa'); S.waErr = ''; S.queue = r.queue; delete r.queue; S.wa = r; renderQueue(); renderWaStatus(); } catch (e) { toast('Erro: ' + e.message); } }
 let waFilled = false;
 function renderWa(force) {
-  const w = S.wa; if (!w) { loadWa(); return; }
+  const w = S.wa;
+  if (!w) {
+    if (S.waErr) {
+      const al = $('#waAlert');
+      al.hidden = false; al.className = 'panel wacard wide walert';
+      al.innerHTML = `<div style="font-size:30px">⚠</div><div><b>Configuração do WhatsApp indisponível</b><p>${esc(S.waErr)}</p></div>`;
+    } else loadWa();
+    return;
+  }
   if (!waFilled || force) {
     const c = w.cfg; waFilled = true;
     $('#evoUrl').value = c.evo_url || ''; $('#evoKey').value = w.has_key ? c.evo_key : ''; $('#evoInst').value = c.evo_instance || '';
@@ -925,9 +933,9 @@ function renderQueue() {
     : '<div class="empty-big"><div><b>Fila vazia</b>Vá em Leads, filtre e clique em 🚀 Prospectar.</div></div>';
 }
 $('#qFilter').onchange = renderQueue;
-$('#qClear').onclick = async () => { if (confirm('Tirar todos que ainda estão na fila?')) { await api('DELETE', '/api/wa/queue'); loadQueue(); } };
+$('#qClear').onclick = async () => { if (confirm('Tirar todos que ainda estão na fila?')) { try { await api('DELETE', '/api/wa/queue'); loadQueue(); } catch (er) { toast('Erro: ' + er.message); } } };
 document.addEventListener('click', async e => {
-  const qd = e.target.closest('[data-qdel]'); if (qd) { e.stopPropagation(); await api('DELETE', '/api/wa/queue/' + qd.dataset.qdel); loadQueue(); return; }
+  const qd = e.target.closest('[data-qdel]'); if (qd) { e.stopPropagation(); try { await api('DELETE', '/api/wa/queue/' + qd.dataset.qdel); loadQueue(); } catch (er) { toast('Erro: ' + er.message); } return; }
   const dy = e.target.closest('[data-day]'); if (dy) { dy.classList.toggle('on'); }
 }, true);
 $('#waForm').onsubmit = async e => {
@@ -936,8 +944,9 @@ $('#waForm').onsubmit = async e => {
     toast(S.wa.state === 'conectado' ? '✅ WhatsApp conectado' : 'Conexão: ' + S.wa.state + (S.wa.error ? ' · ' + S.wa.error : '')); } catch (er) { toast('Erro: ' + er.message); }
 };
 function rhythm() { return { daily: +$('#waDaily').value, min_gap: +$('#waMin').value, max_gap: +$('#waMax').value, start: $('#waStart').value, end: $('#waEnd').value, days: $$('#waDays button.on').map(b => +b.dataset.day) }; }
-$('#waSaveAuto').onclick = async () => { try { S.wa = await api('POST', '/api/wa/settings', rhythm()); renderWa(true); toast('Ritmo salvo'); } catch (er) { toast('Erro: ' + er.message); } };
+$('#waSaveAuto').onclick = async () => { if (!S.wa) return toast(S.waErr || 'Configurações do WhatsApp indisponíveis'); try { S.wa = await api('POST', '/api/wa/settings', rhythm()); renderWa(true); toast('Ritmo salvo'); } catch (er) { toast('Erro: ' + er.message); } };
 $('#waToggle').onclick = async () => {
+  if (!S.wa) return toast(S.waErr || 'Configurações do WhatsApp indisponíveis');
   const on = !S.wa.cfg.auto;
   if (on && S.wa.state !== 'conectado') return toast('Conecte o WhatsApp primeiro');
   if (on && !S.wa.queued) return toast('A fila está vazia: vá em Leads e clique em 🚀 Prospectar');
@@ -975,6 +984,7 @@ $('#meForm').onsubmit = async e => {
       me_art: $('#meArt').value, me_region: $('#meRegion').value, me_services: $('#meServices').value, me_logo: $('#meLogo').value,
       me_method: $('#meMethod').value, diag_base: $('#diagBase').value, diag_publish: $('#diagPublish').value,
       me_whatsapp: $('#meWa').value, me_instagram: $('#meIg').value, me_site: $('#meSite').value, msg_mode: $('#msgMode').value, diag_auto: $('#diagAuto').checked });
+    renderWaStatus();
     toast('✍ Apresentação salva, refazendo as mensagens…');
   } catch (er) { toast('Erro: ' + er.message); }
 };
@@ -985,7 +995,7 @@ $$('#provSeg button').forEach(b => b.onclick = async () => {
   if (S.wa && S.wa.provider === b.dataset.prov) return;
   if (!confirm('Trocar o provedor do WhatsApp? Os disparos ficam pausados até você ligar de novo.')) return;
   $('#gwConn').innerHTML = '<span class="thinking"><i></i><i></i><i></i>trocando…</span>';
-  try { S.wa = await api('POST', '/api/wa/settings', { provider: b.dataset.prov }); renderWa(true); paintWaDot(); toast('Provedor: ' + (S.wa.provider === 'gowa' ? 'Go WhatsApp' : 'Evolution')); } catch (er) { toast('Erro: ' + er.message); }
+  try { S.wa = await api('POST', '/api/wa/settings', { provider: b.dataset.prov }); renderWa(true); paintWaDot(); toast('Provedor: ' + (S.wa.provider === 'gowa' ? 'Go WhatsApp' : 'Evolution')); } catch (er) { $('#gwConn').textContent = ''; renderWaStatus(); toast('Erro: ' + er.message); }
 });
 $('#gwRecheck').onclick = async () => { try { S.wa = await api('POST', '/api/wa/test', {}); renderWa(true); paintWaDot(); } catch (er) { toast('Erro: ' + er.message); } };
 let qrTimer = null;
