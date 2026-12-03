@@ -544,10 +544,8 @@ def ack_of(row):
     elif row["delivered_at"]:
         st = "entregue"
     elif wa_provider() == "gowa" and row["sent_at"]:
-        try:
-            st = "sem_entrega" if (datetime.now() - datetime.fromisoformat(row["sent_at"])).total_seconds() > 900 else "enviada"
-        except ValueError:
-            st = "enviada"
+        ts = supabase_store._iso_ts(row["sent_at"])
+        st = "sem_entrega" if (ts and (time.time() - ts) > 900) else "enviada"
     else:
         st = "enviada"
     return {"state": st, "sent": row["sent_at"], "delivered": row["delivered_at"], "read": row["read_at"]}
@@ -2499,24 +2497,36 @@ class QuietServer(ThreadingHTTPServer):
         super().handle_error(request, client_address)
 
 
+def _apply_cloud_sync(res):
+    if res.get("pulled_settings"):
+        _profile_cache["m"] = None
+        _prov_cache["m"] = None
+        emit("wa", wa_public())
+    for k in res.get("pulled_leads") or ():
+        r = q("SELECT * FROM leads WHERE key=?", (k,), one=True)
+        if r:
+            emit("lead", lead_out(r))
+
+
 def supabase_sync_worker():
-    """Sincroniza SQLite + settings sanitizadas com o Supabase em segundo plano."""
+    """Sincroniza SQLite e Supabase nos dois sentidos automaticamente em segundo plano."""
     if not supabase_store.is_configured():
         return
     time.sleep(2)
     try:
-        res = supabase_store.sync_from_sqlite(DB_PATH, SETTINGS_PATH)
+        res = supabase_store.sync_bidirectional(DB_PATH, SETTINGS_PATH)
+        _apply_cloud_sync(res)
         log(f"Supabase: sincronização inicial concluída ({res.get('leads', 0)} leads)")
     except Exception as e:
         log(f"Supabase: erro na sincronização inicial: {e}")
     while True:
-        _sb_dirty.wait(timeout=30)
-        if not _sb_dirty.is_set():
-            continue
-        time.sleep(1.5)
-        _sb_dirty.clear()
+        _sb_dirty.wait(timeout=20)
+        if _sb_dirty.is_set():
+            time.sleep(1.5)
+            _sb_dirty.clear()
         try:
-            supabase_store.sync_from_sqlite(DB_PATH, SETTINGS_PATH)
+            res = supabase_store.sync_bidirectional(DB_PATH, SETTINGS_PATH)
+            _apply_cloud_sync(res)
         except Exception as e:
             log(f"Supabase: erro na sincronização: {e}")
 

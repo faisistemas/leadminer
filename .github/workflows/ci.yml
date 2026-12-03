@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Check Python syntax and Vercel config
+        run: |
+          python3 -m py_compile garimpo.py diag.py install.py supabase_store.py api/index.py
+          python3 -c "import json; json.load(open('vercel.json', encoding='utf-8'))"
+          python3 -c "css = open('web/app.css', encoding='utf-8').read(); assert css.count('{') == css.count('}')"
+      - name: Check JavaScript syntax
+        run: |
+          node -e "const fs=require('fs'), vm=require('vm'); for(const f of ['web/app.js','web/i18n.js']) new vm.Script(fs.readFileSync(f,'utf8'),{filename:f});"
+      - name: Run API and diagnostic smoke tests
+        run: |
+          python3 - <<'EOF'
+          import io, json
+          from api.index import handler
+          import diag
+
+          def call(method, path):
+              class MockH(handler):
+                  def __init__(self):
+                      self.rfile = io.BytesIO()
+                      self.wfile = io.BytesIO()
+                      self.client_address = ("127.0.0.1", 0)
+                      self.requestline = f"{method} {path} HTTP/1.1"
+                      self.command = method
+                      self.path = path
+                      self.request_version = "HTTP/1.1"
+                      self.headers = {}
+                      self.status_code = None
+                  def send_response(self, code, message=None):
+                      self.status_code = code
+                  def send_header(self, k, v):
+                      pass
+                  def end_headers(self):
+                      pass
+                  def log_message(self, *a):
+                      pass
+              h = MockH()
+              getattr(h, f"do_{method}")()
+              return h.status_code, json.loads(h.wfile.getvalue().decode("utf-8"))
+
+          for p in ("/api/index?__path=/api/health", "/api/index?__path=/api/state", "/api/index?__path=/api/support", "/api/index?__path=/api/update"):
+              code, data = call("GET", p)
+              assert code == 200, (p, code, data)
+
+          html = diag.render({"title": "Teste & Co", "category": "Café"}, {"rating": 4.8, "reviews": 40, "site_kind": "nenhum"}, [], {"me_name": "Ana", "me_agency": "LeadMiner"})
+          assert "LeadMiner" in html
+          print("CI_OK")
+          EOF

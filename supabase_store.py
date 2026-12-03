@@ -15,7 +15,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
@@ -81,7 +81,7 @@ def is_configured():
 
 
 def now():
-    return datetime.now().isoformat(timespec="seconds")
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def clean_msg(t):
@@ -305,10 +305,8 @@ def _ack_of(row, provider):
     elif row.get("delivered_at"):
         st = "entregue"
     elif provider == "gowa" and row.get("sent_at"):
-        try:
-            st = "sem_entrega" if (datetime.now() - datetime.fromisoformat(row["sent_at"])).total_seconds() > 900 else "enviada"
-        except ValueError:
-            st = "enviada"
+        ts = _iso_ts(row["sent_at"])
+        st = "sem_entrega" if (ts and (time.time() - ts) > 900) else "enviada"
     else:
         st = "enviada"
     return {"state": st, "sent": row.get("sent_at"), "delivered": row.get("delivered_at"), "read": row.get("read_at")}
@@ -665,7 +663,108 @@ def render_diag(slug):
     return diag.render(d, i, peers, pf, ai=ai, logo=pf.get("me_logo", ""), city=city_of(d))
 
 
-def sync_from_sqlite(db_path, settings_path=None):
+def _iso_ts(s):
+    if not s:
+        return 0.0
+    try:
+        t = re.sub(r"(\.\d{1,9})", lambda m: (m.group(1) + "000000")[:7], str(s).strip().replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(t)
+        return dt.timestamp()
+    except (ValueError, TypeError):
+        return 0.0
+
+
+def pull_newer_from_supabase(db_path, settings_path=None):
+    """Puxa alterações mais novas feitas pela nuvem (Vercel -> Supabase) para o SQLite local."""
+    if not is_configured() or not os.path.isfile(db_path):
+        return {"leads": [], "settings": False}
+    remote_leads = select_all(
+        "garimpo_leads",
+        {"select": "key,pipeline,notes,client,wa_link,wa_out,diag_slug,diag_state,diag_sent,updated"},
+    )
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    updated_keys = []
+    try:
+        local_map = {
+            r["key"]: dict(r)
+            for r in conn.execute("SELECT key,pipeline,notes,client,wa_link,wa_out,diag_slug,diag_state,diag_sent,updated FROM leads")
+        }
+        for rl in remote_leads:
+            ll = local_map.get(rl["key"])
+            if not ll:
+                continue
+            r_ts = _iso_ts(rl.get("updated"))
+            l_ts = _iso_ts(ll.get("updated"))
+            if r_ts <= l_ts:
+                continue
+            changed = any(
+                (rl.get(c) or "") != (ll.get(c) or "")
+                for c in ("pipeline", "notes", "wa_link", "wa_out", "diag_slug", "diag_state", "diag_sent")
+            ) or bool(rl.get("client")) != bool(ll.get("client"))
+            if not changed:
+                continue
+            conn.execute(
+                """UPDATE leads SET pipeline=?, notes=?, client=?, wa_link=?, wa_out=?,
+                   diag_slug=?, diag_state=?, diag_sent=?, updated=? WHERE key=?""",
+                (
+                    rl.get("pipeline") or ll.get("pipeline") or "novo",
+                    rl.get("notes") if rl.get("notes") is not None else (ll.get("notes") or ""),
+                    1 if rl.get("client") else 0,
+                    rl.get("wa_link") or ll.get("wa_link"),
+                    rl.get("wa_out") or ll.get("wa_out"),
+                    rl.get("diag_slug") or ll.get("diag_slug"),
+                    rl.get("diag_state") or ll.get("diag_state"),
+                    rl.get("diag_sent") or ll.get("diag_sent"),
+                    rl.get("updated") or ll.get("updated") or now(),
+                    rl["key"],
+                ),
+            )
+            updated_keys.append(rl["key"])
+
+        remote_hist = select_all("garimpo_lead_history", {"select": "key,ts,score,rating,reviews,site,insta"})
+        local_hist = {(r["key"], r["ts"]) for r in conn.execute("SELECT key, ts FROM lead_history")}
+        for rh in remote_hist:
+            if rh["key"] in local_map and (rh["key"], rh["ts"]) not in local_hist:
+                conn.execute(
+                    "INSERT INTO lead_history(key,ts,score,rating,reviews,site,insta) VALUES(?,?,?,?,?,?,?)",
+                    (rh["key"], rh["ts"], rh.get("score"), rh.get("rating"), rh.get("reviews"), rh.get("site"), rh.get("insta")),
+                )
+        conn.commit()
+    finally:
+        conn.close()
+
+    pulled_settings = False
+    if settings_path:
+        try:
+            rows = rest("GET", "garimpo_settings", params={"id": "eq.default", "select": "value,updated_at"})
+            if rows and isinstance(rows[0].get("value"), dict):
+                r_ts = _iso_ts(rows[0].get("updated_at"))
+                l_ts = os.path.getmtime(settings_path) if os.path.isfile(settings_path) else 0.0
+                if r_ts > l_ts + 2.0:
+                    local_cfg = {}
+                    if os.path.isfile(settings_path):
+                        with open(settings_path, encoding="utf-8") as f:
+                            local_cfg = json.load(f)
+                    merged = dict(local_cfg)
+                    for k, v in rows[0]["value"].items():
+                        if k not in ("gowa_pass", "gowa_secret", "diag_salt"):
+                            merged[k] = v
+                    if merged != local_cfg:
+                        os.makedirs(os.path.dirname(settings_path), exist_ok=True)
+                        with open(settings_path, "w", encoding="utf-8") as f:
+                            json.dump(merged, f, ensure_ascii=False, indent=1)
+                        pulled_settings = True
+        except Exception:
+            pass
+
+    return {"leads": updated_keys, "settings": pulled_settings}
+
+
+_bairros_pushed = set()
+
+
+def sync_from_sqlite(db_path, settings_path=None, push_settings=True):
     """Envia os registros locais do SQLite (e settings.json sem segredos) para o Supabase."""
     if not is_configured() or not os.path.isfile(db_path):
         return {"ok": False, "reason": "não configurado ou banco local ausente"}
@@ -701,13 +800,27 @@ def sync_from_sqlite(db_path, settings_path=None):
             for i in range(0, len(new_hist), 50):
                 rest("POST", "garimpo_lead_history", body=new_hist[i:i + 50], prefer="return=minimal")
 
-    if settings_path and os.path.isfile(settings_path):
+    if push_settings and settings_path and os.path.isfile(settings_path):
         try:
             with open(settings_path, encoding="utf-8") as f:
                 cfg = json.load(f)
             save_settings(cfg)
         except (OSError, ValueError):
             pass
+
+    bdir = os.path.join(os.path.dirname(db_path), "bairros")
+    if os.path.isdir(bdir):
+        for fn in os.listdir(bdir):
+            if fn.endswith(".json") and fn not in _bairros_pushed:
+                try:
+                    with open(os.path.join(bdir, fn), encoding="utf-8") as f:
+                        val = json.load(f)
+                    if isinstance(val, list) and val:
+                        ck = "bairros:" + fn[:-5][:80]
+                        upsert("garimpo_settings", [{"id": ck, "value": val, "updated_at": now()}], on_conflict="id")
+                    _bairros_pushed.add(fn)
+                except Exception:
+                    pass
 
     return {
         "ok": True,
@@ -720,6 +833,17 @@ def sync_from_sqlite(db_path, settings_path=None):
     }
 
 
+def sync_bidirectional(db_path, settings_path=None):
+    """Sincroniza nos dois sentidos: puxa novidades da nuvem e envia alterações locais."""
+    if not is_configured() or not os.path.isfile(db_path):
+        return {"ok": False, "reason": "não configurado ou banco local ausente"}
+    pulled = pull_newer_from_supabase(db_path, settings_path=settings_path)
+    res = sync_from_sqlite(db_path, settings_path=settings_path, push_settings=not pulled["settings"])
+    res["pulled_leads"] = pulled["leads"]
+    res["pulled_settings"] = pulled["settings"]
+    return res
+
+
 if __name__ == "__main__":
-    res = sync_from_sqlite(os.path.join(ROOT, "data", "garimpo.db"), os.path.join(ROOT, "data", "settings.json"))
+    res = sync_bidirectional(os.path.join(ROOT, "data", "garimpo.db"), os.path.join(ROOT, "data", "settings.json"))
     print(json.dumps(res, ensure_ascii=False))
