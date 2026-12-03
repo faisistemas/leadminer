@@ -1,4 +1,4 @@
-"""Entrypoint Serverless da Vercel para o Garimpo CRM conectado ao Supabase."""
+"""Entrypoint Serverless da Vercel para o LeadMiner CRM conectado ao Supabase."""
 from http.server import BaseHTTPRequestHandler
 import json
 import os
@@ -96,7 +96,7 @@ class handler(BaseHTTPRequestHandler):
                 url = "https://nominatim.openstreetmap.org/search?" + urllib.parse.urlencode({
                     "format": "json", "countrycodes": "br", "addressdetails": "1", "limit": "7", "q": q,
                 })
-                req = urllib.request.Request(url, headers={"User-Agent": "GarimpoCRM/1.0"})
+                req = urllib.request.Request(url, headers={"User-Agent": "LeadMinerCRM/1.0"})
                 with urllib.request.urlopen(req, timeout=8) as r:
                     items = json.loads(r.read() or b"[]")
                 out = []
@@ -108,7 +108,7 @@ class handler(BaseHTTPRequestHandler):
                     out.append({"label": lbl, "lat": str(it.get("lat") or ""), "lon": str(it.get("lon") or ""), "country": "BR"})
                 return self._send(200, out)
             if p == "/api/bairros":
-                return self._send(501, {"error": "A busca de bairros e raspagem rodam no Garimpo local (python garimpo.py)."})
+                return self._send(501, {"error": "A busca de bairros e raspagem rodam no LeadMiner local (python garimpo.py)."})
             if p == "/api/gowa/qr":
                 return self._send(503, {"error": "O Go WhatsApp roda localmente no seu computador (python garimpo.py). Para disparos na nuvem, use a aba Evolution (VPS)."})
             return self._send(404, {"error": "rota desconhecida"})
@@ -131,7 +131,7 @@ class handler(BaseHTTPRequestHandler):
             if p == "/api/gowa/pair":
                 return self._send(503, {"error": "O Go WhatsApp roda localmente (python garimpo.py)."})
             if re.match(r"^/api/leads/(.+)/ai$", p):
-                return self._send(503, {"error": "A análise com Claude CLI roda no Garimpo local (python garimpo.py)."})
+                return self._send(503, {"error": "A análise com Claude CLI roda no LeadMiner local (python garimpo.py)."})
             m = re.match(r"^/api/leads/(.+)/diag$", p)
             if m:
                 key = urllib.parse.unquote(m.group(1))
@@ -154,13 +154,24 @@ class handler(BaseHTTPRequestHandler):
                           "me_method", "me_method_desc", "diag_base", "diag_publish"):
                     if k in b:
                         cfg[k] = str(b[k]).strip()[:200]
+                if cfg.get("diag_publish") and not re.fullmatch(r"(?!-)[A-Za-z0-9._@~/:\-]+", cfg["diag_publish"]):
+                    cfg["diag_publish"] = ""
+                if cfg.get("diag_base") and not re.match(r"https?://[^\s]+$", cfg["diag_base"]):
+                    cfg["diag_base"] = ""
+                if cfg.get("me_logo") and not re.match(r"https://[^\s]+$", cfg["me_logo"]):
+                    cfg["me_logo"] = ""
                 if cfg.get("me_art") not in ("o", "a"):
                     cfg["me_art"] = "o"
                 if b.get("evo_key") and "•" not in b["evo_key"]:
                     cfg["evo_key"] = str(b["evo_key"]).strip()
                 for k, lo, hi in (("daily", 1, 300), ("min_gap", 30, 3600), ("max_gap", 30, 7200)):
                     if k in b:
-                        cfg[k] = max(lo, min(hi, int(b[k] or 0)))
+                        try:
+                            cfg[k] = max(lo, min(hi, int(b[k] or lo)))
+                        except (ValueError, TypeError):
+                            pass
+                if cfg.get("max_gap", 300) < cfg.get("min_gap", 120):
+                    cfg["max_gap"] = cfg["min_gap"]
                 if "days" in b and isinstance(b["days"], list):
                     cfg["days"] = [int(x) for x in b["days"] if str(x).isdigit() and 0 <= int(x) <= 6]
                 if b.get("provider") in ("evolution", "gowa") and b["provider"] != cfg.get("provider"):
@@ -193,7 +204,7 @@ class handler(BaseHTTPRequestHandler):
                 if cfg.get("terms_version") != sb.TERMS_VERSION:
                     return self._send(403, {"error": "Leia e aceite o aviso importante antes de usar o WhatsApp."})
                 if cfg.get("provider") != "evolution":
-                    return self._send(409, {"error": "No painel da nuvem, configure Evolution (VPS) ou envie pelo Garimpo local."})
+                    return self._send(409, {"error": "No painel da nuvem, configure Evolution (VPS) ou envie pelo LeadMiner local."})
                 rows = sb.rest("GET", "garimpo_leads", params={"key": f"eq.{b.get('key', '')}", "limit": "1"})
                 if not rows:
                     return self._send(404, {"error": "lead não existe"})
@@ -214,8 +225,7 @@ class handler(BaseHTTPRequestHandler):
                     "key": lr["key"], "phone": number, "text": txt, "status": "enviado", "created": sb.now(), "sent_at": sb.now(), "error": "",
                 }], prefer="return=minimal")
                 pipe = "contatado" if lr.get("pipeline") == "novo" else lr.get("pipeline")
-                out = sb.patch_lead(lr["key"], {"pipeline": pipe})
-                sb.rest("PATCH", "garimpo_leads", params={"key": f"eq.{lr['key']}"}, body={"wa_out": sb.now()}, prefer="return=minimal")
+                out = sb.patch_lead(lr["key"], {"pipeline": pipe, "wa_out": True})
                 return self._send(200, out)
             return self._send(404, {"error": "rota desconhecida"})
         except Exception as e:

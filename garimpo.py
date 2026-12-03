@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""GARIMPO — radar de prospecção local.
+"""LEADMINER — radar de prospecção local.
 
 Servidor local (só biblioteca padrão) que:
   • liga e conversa com o motor de raspagem do Google Maps (vendor/kit, MIT, porta 8791);
@@ -634,7 +634,7 @@ def overpass(query, wait=110):
 
     def go(url):
         try:
-            p = subprocess.run(["curl", "-s", "-m", str(wait - 5), "-A", "Garimpo/1.0 (ferramenta local de prospeccao)",
+            p = subprocess.run(["curl", "-s", "-m", str(wait - 5), "-A", "LeadMiner/1.0 (ferramenta local de prospeccao)",
                                 "--data-urlencode", "data=" + query, url], capture_output=True, timeout=wait)
             els = json.loads(p.stdout or b"{}").get("elements")
             box.put((url, els if isinstance(els, list) else None))
@@ -656,13 +656,16 @@ def overpass(query, wait=110):
 
 def bairros(city, lat, lon):
     """Bairros da cidade que contém (lat, lon): nós place=suburb/neighbourhood/quarter do OSM, com cache em disco."""
+    if not lat or not lon:
+        raise ValueError("latitude e longitude obrigatórias")
+    lat_f, lon_f = float(lat), float(lon)
     cache_dir = os.path.join(ROOT, "data", "bairros")
     os.makedirs(cache_dir, exist_ok=True)
     cache = os.path.join(cache_dir, re.sub(r"[^a-z0-9]+", "-", fold(city or f"{lat},{lon}")) + ".json")
     if os.path.exists(cache):
         with open(cache, encoding="utf-8") as f:
             return json.load(f)
-    query = (f'[out:json][timeout:90];is_in({float(lat)},{float(lon)})->.x;'
+    query = (f'[out:json][timeout:90];is_in({lat_f},{lon_f})->.x;'
              'area.x["admin_level"="8"]["boundary"="administrative"]->.a;'
              'node["place"~"^(suburb|neighbourhood|quarter)$"](area.a);out;')
     els, err = overpass(query), "nenhum servidor respondeu a tempo"
@@ -742,10 +745,12 @@ def poll_sweep(h, s, n_sweeps):
             with _db_lock:
                 linked = CONN.execute("INSERT OR IGNORE INTO lead_hunts(key, hunt_id) VALUES(?,?)", (key, hid)).rowcount > 0
                 CONN.commit()
+            if linked:
+                _sb_dirty.set()
         if old and old["hash"] == h_:
             if linked:  # já conhecido, mas apareceu nesta caçada também
                 emit("lead", lead_out(q("SELECT * FROM leads WHERE key=?", (key,), one=True)))
-                feed(hid, f"↺ {data['title']} (já estava no Garimpo)", "info", key)
+                feed(hid, f"↺ {data['title']} (já estava no LeadMiner)", "info", key)
             continue
         intel = analyse(data)
         snapshot(key, intel)
@@ -968,7 +973,7 @@ def start_hunt(kws, city, lat, lon, depth, opts, jobs):
     made = 0
     base = {k: opts[k] for k in ("email", "socials", "reviews_max")}
     for i, t in enumerate(jobs):
-        body = dict(base, name=f"garimpo #{hid} · {t.get('label') or t['bairro'] or ', '.join(kws)}"[:80], keywords=t["keywords"],
+        body = dict(base, name=f"leadminer #{hid} · {t.get('label') or t['bairro'] or ', '.join(kws)}"[:80], keywords=t["keywords"],
                     lang="pt", country="br", depth=depth, zoom=t["zoom"],
                     max_time=max(150, 100 * depth * len(t["keywords"])))
         if t["lat"] and t["lon"]:
@@ -1052,13 +1057,15 @@ def update_apply():
         r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "install.py")], cwd=ROOT, capture_output=True, text=True, timeout=900)
         if r.returncode != 0:
             raise RuntimeError("o instalador falhou: " + ((r.stdout or "") + (r.stderr or ""))[-200:].strip())
-        UPDATE["step"] = "Reiniciando o Garimpo…"
+        UPDATE["step"] = "Reiniciando o LeadMiner…"
         emit("update", update_public())
         env = dict(os.environ, GARIMPO_OPEN="0")
         if os.name == "nt":
+            ps_root = ROOT.replace("'", "''")
+            ps_exe = sys.executable.replace("'", "''")
             ps = (f"Start-Sleep -Seconds 1; Stop-Process -Id {os.getpid()} -Force -ErrorAction SilentlyContinue; "
-                  f"Start-Sleep -Seconds 2; Set-Location '{ROOT}'; "
-                  f"Start-Process -FilePath '{sys.executable}' -ArgumentList 'garimpo.py' -WindowStyle Hidden")
+                  f"Start-Sleep -Seconds 2; Set-Location '{ps_root}'; "
+                  f"Start-Process -FilePath '{ps_exe}' -ArgumentList 'garimpo.py' -WindowStyle Hidden")
             subprocess.Popen(["powershell", "-NoProfile", "-Command", ps], env=env,
                              creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -1759,7 +1766,7 @@ def gowa_device():
 
 
 def _gowa_env(cfg):
-    return dict(os.environ, APP_HOST="127.0.0.1", APP_PORT=str(cfg["gowa_port"]), APP_OS="Garimpo",
+    return dict(os.environ, APP_HOST="127.0.0.1", APP_PORT=str(cfg["gowa_port"]), APP_OS="LeadMiner",
                 APP_BASIC_AUTH=f"{cfg['gowa_user']}:{cfg['gowa_pass']}", APP_DEBUG="false",
                 APP_UI_ENABLED="false", APP_UI_AUTO_UPDATE="false", MCP_ENABLED="false",
                 WHATSAPP_WEBHOOK=f"http://127.0.0.1:{PORT}/api/gowa/hook", WHATSAPP_WEBHOOK_SECRET=cfg["gowa_secret"],
@@ -2025,7 +2032,7 @@ def gowa_event(ev):
 
 
 class H(BaseHTTPRequestHandler):
-    server_version = "Garimpo/1.0"
+    server_version = "LeadMiner/1.0"
 
     def log_message(self, *a):
         pass
@@ -2120,6 +2127,8 @@ class H(BaseHTTPRequestHandler):
             g = lambda k: qs.get(k, [""])[0]
             try:
                 return self.send(200, bairros(g("city"), g("lat"), g("lon")))
+            except ValueError as e:
+                return self.send(422, {"error": str(e)})
             except Exception as e:
                 return self.send(502, {"error": str(e)})
         if p == "/api/export.csv":
@@ -2133,9 +2142,14 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, fh.read(), MIME.get(os.path.splitext(path)[1], "application/octet-stream"))
 
     def export(self, qs):
-        hunt = qs.get("hunt", [""])[0]
-        rows = q("SELECT * FROM leads" + (" WHERE key IN (SELECT key FROM lead_hunts WHERE hunt_id=?)" if hunt else "")
-                 + " ORDER BY json_extract(intel,'$.score') DESC", (hunt,) if hunt else ())
+        hunt = (qs.get("hunt", [""])[0] or "").strip()
+        if hunt == "all":
+            hunt = ""
+        if hunt and not hunt.isdigit():
+            rows = []
+        else:
+            rows = q("SELECT * FROM leads" + (" WHERE key IN (SELECT key FROM lead_hunts WHERE hunt_id=?)" if hunt else "")
+                     + " ORDER BY json_extract(intel,'$.score') DESC", (int(hunt),) if hunt else ())
         buf = io.StringIO()
         w = csv.writer(buf)
         w.writerow(["score", "temperatura", "nome", "categoria", "telefone", "whatsapp", "emails", "site", "tipo_site",
@@ -2148,8 +2162,8 @@ class H(BaseHTTPRequestHandler):
                         ("https://wa.me/" + i["wa"]) if i["wa"] else "", ", ".join(i["emails"]), d["website"],
                         i["site_kind"], i["instagram"], i["facebook"], i["rating"], i["reviews"], d.get("_bairro", ""), d["address"],
                         " | ".join(i["gaps"]), l["pipeline"], l["notes"], d["link"]]])
-        self.send(200, ("﻿" + buf.getvalue()).encode(), "text/csv; charset=utf-8",
-                  {"Content-Disposition": f'attachment; filename="garimpo-{hunt or "todos"}.csv"'})
+        self.send(200, ("\ufeff" + buf.getvalue()).encode("utf-8"), "text/csv; charset=utf-8",
+                  {"Content-Disposition": f'attachment; filename="leadminer-{hunt or "todos"}.csv"'})
 
     def sse(self):
         self.send_response(200)
@@ -2292,7 +2306,12 @@ class H(BaseHTTPRequestHandler):
                 cfg["evo_key"] = str(b["evo_key"]).strip()
             for k, lo, hi in (("daily", 1, 300), ("min_gap", 30, 3600), ("max_gap", 30, 7200)):
                 if k in b:
-                    cfg[k] = max(lo, min(hi, int(b[k] or 0)))
+                    try:
+                        cfg[k] = max(lo, min(hi, int(b[k] or lo)))
+                    except (ValueError, TypeError):
+                        pass
+            if cfg.get("max_gap", 300) < cfg.get("min_gap", 120):
+                cfg["max_gap"] = cfg["min_gap"]
             if "days" in b and isinstance(b["days"], list):
                 cfg["days"] = [int(x) for x in b["days"] if str(x).isdigit() and 0 <= int(x) <= 6]
             if b.get("provider") in ("evolution", "gowa") and b["provider"] != cfg.get("provider"):
@@ -2320,9 +2339,9 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, wa_public())
         if p == "/api/update/apply":
             if not UPDATE["git"] or UPDATE["behind"] < 1:
-                return self.send(409, {"error": "não há atualização disponível (ou o Garimpo não foi instalado com git clone)"})
+                return self.send(409, {"error": "não há atualização disponível (ou o LeadMiner não foi instalado com git clone)"})
             if UPDATE["dirty"]:
-                return self.send(409, {"error": "você alterou arquivos do Garimpo. Atualize pelo terminal: git pull"})
+                return self.send(409, {"error": "você alterou arquivos do LeadMiner. Atualize pelo terminal: git pull"})
             if UPDATE["busy"]:
                 return self.send(409, {"error": "já está atualizando"})
             threading.Thread(target=update_apply, daemon=True).start()
@@ -2398,7 +2417,13 @@ class H(BaseHTTPRequestHandler):
         if not m:
             return self.send(404, {})
         key = urllib.parse.unquote(m.group(1))
-        b = self.body()
+        try:
+            b = self.body()
+        except ValueError:
+            return self.send(400, {"error": "JSON inválido"})
+        r = q("SELECT * FROM leads WHERE key=?", (key,), one=True)
+        if not r:
+            return self.send(404, {})
         if "pipeline" in b and b["pipeline"] in PIPELINE:
             q("UPDATE leads SET pipeline=?, updated=? WHERE key=?", (b["pipeline"], now(), key))
         if "notes" in b:
@@ -2407,11 +2432,9 @@ class H(BaseHTTPRequestHandler):
             q("UPDATE leads SET wa_link=?, updated=? WHERE key=?", (now(), now(), key))
         if "client" in b:
             q("UPDATE leads SET client=?, updated=? WHERE key=?", (1 if b["client"] else 0, now(), key))
-            if b["client"]:
-                snapshot(key, json.loads(q("SELECT intel FROM leads WHERE key=?", (key,), one=True)["intel"]))
+            if b["client"] and not r["client"]:
+                snapshot(key, json.loads(r["intel"]))
         r = q("SELECT * FROM leads WHERE key=?", (key,), one=True)
-        if not r:
-            return self.send(404, {})
         out = lead_out(r)
         emit("lead", out)
         self.send(200, out)
@@ -2499,7 +2522,7 @@ def main():
         threading.Timer(1.5, lambda: webbrowser.open(f"http://localhost:{PORT}")).start()
     srv = QuietServer(("127.0.0.1", PORT), H)
     srv.daemon_threads = True
-    log(f"GARIMPO no ar → http://localhost:{PORT}")
+    log(f"LEADMINER no ar → http://localhost:{PORT}")
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

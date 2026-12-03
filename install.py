@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Instalador do Garimpo.
+"""Instalador do LeadMiner.
 
-Baixa, confere e instala os dois componentes de terceiros que o Garimpo usa, direto das fontes originais:
+Baixa, confere e instala os dois componentes de terceiros que o LeadMiner usa, direto das fontes originais:
 
   1. Motor de busca do Google Maps  (Mahanaicoach/google-maps-scraper-kit, MIT)
      preso a um commit exato: o Git confere o conteúdo pelo hash do commit.
@@ -169,7 +169,7 @@ def install_gateway(key, system, arch):
 
 
 def main():
-    say("Garimpo: instalador\n")
+    say("LeadMiner: instalador\n")
     key, system, arch = platform_key()
     check_basics()
     os.makedirs(os.path.join(ROOT, "data"), exist_ok=True)
@@ -177,7 +177,7 @@ def main():
     install_gateway(key, system, arch)
     say("\n✓ Tudo pronto.")
     cmd = "python garimpo.py" if system == "windows" else "./garimpo start"
-    say(f"  Para abrir o Garimpo:  {cmd}")
+    say(f"  Para abrir o LeadMiner:  {cmd}")
     say("  Na primeira vez ele mostra o aviso importante e já pede o QR code do WhatsApp.")
 
 

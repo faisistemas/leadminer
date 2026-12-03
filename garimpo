@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Garimpo: ./garimpo start | stop | status | install
+# LeadMiner: ./garimpo start | stop | status | install
 cd "$(dirname "$0")" || exit 1
 PORT="${GARIMPO_PORT:-7777}"
 
@@ -18,12 +18,12 @@ case "${1:-start}" in
     ;;
   stop)
     pids=$(lsof -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null)
-    [ -n "$pids" ] && kill $pids && echo "Garimpo parado."
+    [ -n "$pids" ] && kill $pids && echo "LeadMiner parado."
     pkill -f "gateway/bin/gowa rest" 2>/dev/null && echo "Gateway do WhatsApp parado."
     python3 vendor/kit/scripts/engine.py stop >/dev/null 2>&1 && echo "Motor de busca parado."
     ;;
   status)
-    curl -s -m 5 "http://localhost:$PORT/api/state" >/dev/null && echo "Garimpo no ar: http://localhost:$PORT" || echo "Garimpo parado."
+    curl -s -m 5 "http://localhost:$PORT/api/state" >/dev/null && echo "LeadMiner no ar: http://localhost:$PORT" || echo "LeadMiner parado."
     ;;
   *)
     echo "uso: ./garimpo start | stop | status | install"

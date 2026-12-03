@@ -1,4 +1,4 @@
-"""Camada de persistência e sincronização do Garimpo CRM com o Supabase (PostgREST).
+"""Camada de persistência e sincronização do LeadMiner CRM com o Supabase (PostgREST).
 
 Usa apenas a biblioteca padrão do Python (urllib.request) para funcionar tanto
 no servidor local (garimpo.py) quanto nas Vercel Functions (api/index.py).
@@ -328,7 +328,7 @@ def wa_status_check(cfg):
         if state == "connecting":
             return "conectando", "", ""
         return "desconectado", "", f"estado: {state or 'fechada'}"
-    return "desconectado", "", "Go WhatsApp roda no Garimpo local (python garimpo.py)"
+    return "desconectado", "", "Go WhatsApp roda no LeadMiner local (python garimpo.py)"
 
 
 def wa_public(check_conn=False):
@@ -423,9 +423,11 @@ def patch_lead(key, b):
         fields["notes"] = str(b["notes"])[:5000]
     if b.get("wa_link"):
         fields["wa_link"] = now()
+    if b.get("wa_out"):
+        fields["wa_out"] = now() if b["wa_out"] is True else str(b["wa_out"])
     if "client" in b:
         fields["client"] = 1 if b["client"] else 0
-        if b["client"]:
+        if b["client"] and not rows[0].get("client"):
             intel = _json_load(rows[0].get("intel"), {})
             rest("POST", "garimpo_lead_history", body=[{
                 "key": key, "ts": now(), "score": intel.get("score"), "rating": intel.get("rating"),
@@ -476,7 +478,12 @@ def queue_delete(qid):
 
 def export_csv(hunt=""):
     cfg = get_settings()
-    if hunt:
+    hunt = (hunt or "").strip()
+    if hunt == "all":
+        hunt = ""
+    if hunt and not hunt.isdigit():
+        rows = []
+    elif hunt:
         keys = [x["key"] for x in select_all("garimpo_lead_hunts", {"hunt_id": f"eq.{int(hunt)}", "select": "key"})]
         rows = [r for r in select_all("garimpo_leads") if r["key"] in set(keys)]
     else:
@@ -497,12 +504,14 @@ def export_csv(hunt=""):
             d.get("_bairro", ""), d.get("address", ""), " | ".join(i.get("gaps") or []), r.get("pipeline", ""),
             r.get("notes", ""), d.get("link", ""),
         ]])
-    return ("\ufeff" + buf.getvalue()).encode("utf-8"), f'attachment; filename="garimpo-{hunt or "todos"}.csv"', cfg
+    return ("\ufeff" + buf.getvalue()).encode("utf-8"), f'attachment; filename="leadminer-{hunt or "todos"}.csv"', cfg
 
 
 def render_diag(slug):
     import diag
     s = slug.strip("/").split("/")[0]
+    if not s:
+        return None
     rows = rest("GET", "garimpo_leads", params={"diag_slug": f"eq.{s}", "limit": "1"})
     if not rows:
         return None

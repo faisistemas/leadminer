@@ -1,6 +1,6 @@
 # Créditos
 
-O Garimpo existe porque outras pessoas construíram e abriram o código das peças mais difíceis. Todo o mérito delas
+O LeadMiner existe porque outras pessoas construíram e abriram o código das peças mais difíceis. Todo o mérito delas
 é delas. Se este projeto te serve, **dê uma estrela nos repositórios abaixo**.
 
 ## Componentes que o instalador baixa (não são redistribuídos neste repositório)
@@ -12,7 +12,7 @@ O `install.py` baixa cada um direto da fonte original, preso a uma versão exata
 - Autor: **Mahan** ([@Mahanaicoach](https://github.com/Mahanaicoach)) · licença **MIT**
 - https://github.com/Mahanaicoach/google-maps-scraper-kit
 - Faz a busca no Google Maps com um Chrome sem janela, devolve nome, telefone, site, avaliações e coordenadas, e
-  procura e-mails e redes sociais nos sites. O Garimpo usa a API de jobs dele.
+  procura e-mails e redes sociais nos sites. O LeadMiner usa a API de jobs dele.
 - O kit, por sua vez, credita (veja o `CREDITS.md` dele): **gosom/google-maps-scraper** (Georgios Komninos, MIT), cuja
   API de jobs e colunas de CSV ele mantém; **OpenLeadFinder** (MIT); a lista de cidades **GeoNames** (CC BY 4.0); a
   lista de categorias de **lobstr.io**; e o **Chrome for Testing** do Google.
@@ -21,13 +21,13 @@ O `install.py` baixa cada um direto da fonte original, preso a uma versão exata
 
 - Autor: **Aldino Kemal** ([@aldinokemal](https://github.com/aldinokemal)) e colaboradores · licença **MIT**
 - https://github.com/aldinokemal/go-whatsapp-web-multidevice (binário oficial da release v9.9.0)
-- É o "módulo do WhatsApp": conecta o seu número por QR code, envia e recebe mensagens e avisa o Garimpo por webhook.
+- É o "módulo do WhatsApp": conecta o seu número por QR code, envia e recebe mensagens e avisa o LeadMiner por webhook.
 - Construído sobre a **whatsmeow**, de **Tulir Asokan** ([@tulir](https://github.com/tulir)), licença **MPL-2.0**:
   https://github.com/tulir/whatsmeow (a mesma biblioteca usada pelas pontes de WhatsApp do projeto Matrix).
 
 ## Projetos estudados como referência de recursos
 
-Olhamos o que estes projetos entregam para decidir o que o Garimpo deveria ter. **Nenhum código deles foi copiado.**
+Olhamos o que estes projetos entregam para decidir o que o LeadMiner deveria ter. **Nenhum código deles foi copiado.**
 
 - **gosom/google-maps-scraper**: Georgios Komninos · MIT · https://github.com/gosom/google-maps-scraper
 - **omkarcloud/google-maps-scraper**: Chetan Jain · MIT · https://github.com/omkarcloud/google-maps-scraper
@@ -36,7 +36,7 @@ Olhamos o que estes projetos entregam para decidir o que o Garimpo deveria ter. 
 ## Alternativa suportada
 
 - **Evolution API** ([EvolutionAPI/evolution-api](https://github.com/EvolutionAPI/evolution-api)) e a biblioteca
-  **Baileys** ([WhiskeySockets/Baileys](https://github.com/WhiskeySockets/Baileys), MIT): o Garimpo também sabe falar
+  **Baileys** ([WhiskeySockets/Baileys](https://github.com/WhiskeySockets/Baileys), MIT): o LeadMiner também sabe falar
   com uma Evolution que você já tenha. Não é incluída nem instalada.
 
 ## Carregado pelo navegador (não incluído)
@@ -59,7 +59,7 @@ Olhamos o que estes projetos entregam para decidir o que o Garimpo deveria ter. 
 
 ## Este projeto
 
-O código do Garimpo (`garimpo.py`, `diag.py`, `web/`, `install.py`) está sob a licença [MIT](LICENSE).
+O código do LeadMiner (`garimpo.py`, `diag.py`, `web/`, `install.py`) está sob a licença [MIT](LICENSE).
 Veja também o [aviso importante](DISCLAIMER.md).
 
 Encontrou algum crédito faltando ou errado? Abra uma issue que eu corrijo.

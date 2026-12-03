@@ -3,7 +3,7 @@
 Funções puras: recebem o lead (data + intel), os concorrentes da mesma categoria e cidade, o perfil da
 agência e, se houver, o texto do Claude. Não fazem rede nem banco.
 """
-import html, math, re
+import html, math, re, urllib.parse
 from datetime import datetime
 
 RED, INK, OK, WARN, BAD = "#d7141f", "#111318", "#16a34a", "#f59e0b", "#dc2626"
@@ -80,6 +80,7 @@ def areas(d, i):
 
 
 def gauge(v):
+    v = clamp(v, 0, 100)
     lbl, col = status(v)
     a = math.pi * (1 - v / 100)
     x, y = 150 + 110 * math.cos(a), 140 - 110 * math.sin(a)
@@ -157,8 +158,14 @@ def render(d, i, peers, pf, ai=None, logo="", city="", when=None):
         "Semana 3: colocar no ar um site ou link da bio conectado ao Google, com " + ("reserva e pedido" if food else "WhatsApp e serviços"),
         "Semana 4: postar novidades no Google e no Instagram e medir as ligações, rotas e cliques no WhatsApp"]
     wa = re.sub(r"\D", "", pf.get("me_whatsapp") or "")
-    site_label = re.sub(r"^https?://(www\.)?", "", pf.get("me_site") or "").rstrip("/")
-    wa_txt = f"Oi {pf.get('me_name')}! Vi o diagnóstico da {name} e quero saber mais."
+    site_raw = (pf.get("me_site") or "").strip()
+    site_href = site_raw if re.match(r"^https?://", site_raw, re.I) else (f"https://{site_raw}" if site_raw else "")
+    site_label = re.sub(r"^https?://(www\.)?", "", site_href).rstrip("/")
+    ig_raw = (pf.get("me_instagram") or "").strip()
+    ig_handle = ig_raw.lstrip("@").rstrip("/").split("/")[-1] if ig_raw else ""
+    ig_href = ig_raw if re.match(r"^https?://", ig_raw, re.I) else (f"https://instagram.com/{ig_handle}" if ig_handle else "")
+    who = f" {pf.get('me_name')}" if pf.get("me_name") else ""
+    wa_txt = f"Oi{who}! Vi o diagnóstico da {name} e quero saber mais."
     services = [("📍", "Posicionamento no Google", "Perfil completo, otimizado e ativo para aparecer nas buscas da região e no ChatGPT."),
                 ("🔗", "Link da bio conectado ao Google", f"Uma página bonita onde o cliente consegue {acao}, com ofertas do dia e avaliação no Google."),
                 ("🌐", "Site próprio", "Rápido, feito para o celular e com o texto que o Google e o ChatGPT usam para indicar negócios."),
@@ -227,9 +234,9 @@ footer{{padding:16px 36px;font-size:11.5px;color:#8a90a0;text-align:center}}
 <section class="why"><h2><small style="color:#ff8a90">Por que agora</small>A busca mudou</h2><p>Tem crescido muito a busca por {'restaurantes' if food else 'negócios locais'} direto no Google e no ChatGPT. Quem tem perfil completo, site próprio e muitas avaliações aparece primeiro e é indicado pela inteligência artificial. Quem não tem, fica invisível, principalmente nas épocas de mais venda.</p></section>
 <section><h2><small>Ponto a ponto</small>O que dá para melhorar</h2>{area_html}</section>
 <section><h2><small>Primeiros 30 dias</small>Plano de ação sugerido</h2><ul class="plan">{''.join(f'<li>{e(x)}</li>' for x in plano[:6])}</ul></section>
-<section><h2><small>{e(pf.get('me_agency'))}</small>Como podemos ajudar</h2><div class="svc">{''.join(f'<div class="sv"><em>{a}</em><b>{e(b)}</b><span>{e(c)}</span></div>' for a, b, c in services)}</div>
+<section><h2><small>{e(pf.get('me_agency') or 'LeadMiner')}</small>Como podemos ajudar</h2><div class="svc">{''.join(f'<div class="sv"><em>{a}</em><b>{e(b)}</b><span>{e(c)}</span></div>' for a, b, c in services)}</div>
 {f'<p class="example">Exemplo de link da bio conectado ao Google de um cliente nosso: <a href="{e(pf.get("me_link"))}">{e(pf.get("me_link"))}</a></p>' if food and pf.get('me_link') else ''}</section>
 <div class="cta"><h2>Quer ajuda para colocar isso em prática?</h2><p>{('Somos de ' + e(pf.get('me_city')) + ' e trabalhamos com vários negócios da região. ') if pf.get('me_city') else ''}Fica aqui a nossa sugestão, e se em algum momento fizer sentido, estamos à disposição para somar.</p>
-<div class="btns">{f'<a class="b1" href="https://wa.me/{wa}?text={e(wa_txt)}">Falar no WhatsApp</a>' if wa else ''}{f'<a class="b2" href="{e(pf.get("me_instagram"))}">Instagram @{e(pf.get("me_instagram","").rstrip("/").split("/")[-1])}</a>' if pf.get('me_instagram') else ''}{f'<a class="b2" href="{e(pf.get("me_site"))}">{e(site_label)}</a>' if pf.get('me_site') else ''}</div></div>
+<div class="btns">{f'<a class="b1" href="https://wa.me/{wa}?text={e(urllib.parse.quote(wa_txt))}">Falar no WhatsApp</a>' if wa else ''}{f'<a class="b2" href="{e(ig_href)}">Instagram @{e(ig_handle)}</a>' if ig_href else ''}{f'<a class="b2" href="{e(site_href)}">{e(site_label)}</a>' if site_href else ''}</div></div>
 <footer>Diagnóstico feito com base em dados públicos do Google em {when.strftime('%d/%m/%Y')}. Os números podem mudar a cada dia.</footer>
 </div></body></html>"""

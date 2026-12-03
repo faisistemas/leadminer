@@ -1,4 +1,4 @@
-/* GARIMPO — painel ao vivo */
+/* LEADMINER — painel ao vivo */
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -13,7 +13,7 @@ const GAP_TAGS = ['Sem site', 'Só rede social', 'Só plataforma', 'Sem Instagra
 const CAP_TAGS = ['WhatsApp', 'Telefone', 'E-mail', 'Grande', 'Movimentado'];
 const SUGS = ['hamburgueria', 'dentista', 'clínica de estética', 'barbearia', 'pet shop', 'academia', 'imobiliária', 'advogado', 'pizzaria', 'salão de beleza'];
 
-const S = { leads: new Map(), hunts: new Map(), sweeps: new Map(), mode: 'city', bairros: [], bsel: new Set(), bq: '', bzLayer: null, bfilter: '', hunt: 'all', view: 'radar', kw: [], city: null, pipeline: [], engAlive: false,
+const S = { leads: new Map(), hunts: new Map(), sweeps: new Map(), mode: 'city', bairros: [], bsel: new Set(), bq: '', bzLayer: null, bfilter: '', hunt: 'all', city2: '', view: 'radar', kw: [], city: null, pipeline: [], engAlive: false,
   f: { q: '', temp: 'all', tags: new Set(), sort: 'score' }, sel: null, sound: true, markers: new Map(), seenHot: new Set(), aiBusy: new Set() };
 try { S.sound = localStorage.getItem('g_sound') !== '0'; } catch (e) {}
 
@@ -36,7 +36,7 @@ function apiLink(l, text) { const n = l.intel.wa || l.intel.tel; return n ? `htt
 async function copyLink(key, text) {
   const l = S.leads.get(key); const u = l && apiLink(l, text); if (!u) { toast('Esse lead não tem número'); return; }
   api('PATCH', '/api/leads/' + encodeURIComponent(key), { wa_link: true });
-  copyText(u); toast('🔗 Link copiado. Quando você mandar, o Garimpo percebe sozinho.');
+  copyText(u); toast('🔗 Link copiado. Quando você mandar, o LeadMiner percebe sozinho.');
 }
 function copyText(t) {
   const ta = document.createElement('textarea'); ta.value = t; ta.style.cssText = 'position:fixed;opacity:0;top:0;left:0';
@@ -219,9 +219,9 @@ function renderFilters() {
   $('#bulkProspect').onclick = () => prospectModal(filtered());
 }
 function filtered() {
-  const f = S.f, q = f.q.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const f = S.f, q = f.q.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   let ls = visible().filter(l => (f.temp === 'all' || l.intel.temp === f.temp) && [...f.tags].every(t => l.intel.tags.includes(t)) && (!S.bfilter || bairroOf(l) === S.bfilter));
-  if (q) ls = ls.filter(l => (l.data.title + ' ' + l.data.category + ' ' + l.data.address + ' ' + l.data.categories).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').includes(q));
+  if (q) ls = ls.filter(l => (l.data.title + ' ' + l.data.category + ' ' + l.data.address + ' ' + l.data.categories + ' ' + bairroOf(l)).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(q));
   const by = { score: l => -l.intel.score, opp: l => -l.intel.opp, cap: l => -l.intel.cap, reviews: l => -l.intel.reviews, rating: l => l.intel.reviews ? l.intel.rating : 9, new: l => -Date.parse(l.first_seen), name: l => l.data.title.toLowerCase() }[f.sort];
   return ls.sort((a, b) => { const x = by(a), y = by(b); return x < y ? -1 : x > y ? 1 : 0; });
 }
@@ -270,7 +270,7 @@ function renderKanban() {
     const col = ls.filter(l => l.pipeline === k).sort((a, b) => b.intel.score - a.intel.score);
     return `<section class="kcol" data-p="${k}" style="--c:${c}"><header><b><i></i>${name}</b><span>${col.length}</span></header>
       <div class="kl">${col.slice(0, 300).map(l => `<div class="kc" draggable="true" data-key="${esc(l.key)}">${ring(l.intel.score, l.intel.temp)}<div><b>${esc(l.data.title)}</b><small>${esc(l.intel.tags.slice(0, 2).join(' · ') || l.data.category)}</small>${l.wa?.in ? `<span class="wain">💬 ${esc(l.wa.text || '')}</span>` : l.wa?.out ? ackBadge(l) : ''}
-        ${k === 'contatado' || k === 'negociando' ? `<span class="kact">${!l.diag?.sent && (l.intel.wa || l.intel.tel) ? `<button data-kwant="${esc(l.key)}" title="A pessoa pediu o diagnóstico (EU QUERO): o Claude monta e o Garimpo manda o link">🙋 quer o diagnóstico</button>` : l.diag?.sent ? '<em>🧾 diagnóstico enviado</em>' : ''}${k === 'contatado' ? `<button data-kreply="${esc(l.key)}" title="Ela respondeu no WhatsApp: mover para Negociando">💬 respondeu</button>` : ''}</span>` : ''}</div></div>`).join('')}</div></section>`;
+        ${k === 'contatado' || k === 'negociando' ? `<span class="kact">${!l.diag?.sent && (l.intel.wa || l.intel.tel) ? `<button data-kwant="${esc(l.key)}" title="A pessoa pediu o diagnóstico (EU QUERO): o Claude monta e o LeadMiner manda o link">🙋 quer o diagnóstico</button>` : l.diag?.sent ? '<em>🧾 diagnóstico enviado</em>' : ''}${k === 'contatado' ? `<button data-kreply="${esc(l.key)}" title="Ela respondeu no WhatsApp: mover para Negociando">💬 respondeu</button>` : ''}</span>` : ''}</div></div>`).join('')}</div></section>`;
   }).join('');
 }
 document.addEventListener('dragstart', e => { const k = e.target.closest?.('.kc'); if (k) e.dataTransfer.setData('text/plain', k.dataset.key); });
@@ -278,9 +278,16 @@ document.addEventListener('dragover', e => { const c = e.target.closest?.('.kcol
 document.addEventListener('drop', async e => {
   const c = e.target.closest?.('.kcol'); $$('.kcol').forEach(x => x.classList.remove('over')); if (!c) return; e.preventDefault();
   const key = e.dataTransfer.getData('text/plain'); if (!key) return;
-  const l = S.leads.get(key); if (l) { l.pipeline = c.dataset.p; renderKanban(); }
-  await api('PATCH', '/api/leads/' + encodeURIComponent(key), { pipeline: c.dataset.p });
-  if (c.dataset.p === 'fechado') { boom(); toast('💰 Fechou! Bora pro próximo.'); }
+  const l = S.leads.get(key), prev = l?.pipeline;
+  if (l) { l.pipeline = c.dataset.p; renderKanban(); }
+  try {
+    await api('PATCH', '/api/leads/' + encodeURIComponent(key), { pipeline: c.dataset.p });
+    if (c.dataset.p === 'fechado') { boom(); toast('💰 Fechou! Bora pro próximo.'); }
+    renderSoft();
+  } catch (er) {
+    if (l && prev) { l.pipeline = prev; renderKanban(); }
+    toast('Erro: ' + er.message);
+  }
 });
 
 /* ───────── inteligência ───────── */
@@ -406,7 +413,7 @@ function openLead(key) {
         <div class="why">${i.why.map(w => `<div class="${w.k === 'opp' ? 'o' : 'c'}"><span>${esc(w.label)}</span><span class="b"><i style="width:${Math.min(100, w.pts * 4)}%"></i></span><em>+${w.pts}</em></div>`).join('')}</div></div>
       <div class="sec"><h5>Abordagem <span class="mono" style="letter-spacing:0">edite e mande</span></h5>
         <textarea class="pitch" id="pitch" rows="4">${esc(i.pitch)}</textarea>
-        <div class="row"><button class="btn" id="copyP">Copiar texto</button>${i.wa || i.tel ? '<button class="btn" id="linkP">🔗 Copiar link api.whatsapp</button>' : ''}${i.wa ? '<button class="btn" id="sendP">Abrir no WhatsApp</button>' : ''}${(i.wa || i.tel) && S.wa?.state === 'conectado' ? '<button class="btn gold" id="sendG">📤 Enviar pelo Garimpo</button>' : ''}</div>
+        <div class="row"><button class="btn" id="copyP">Copiar texto</button>${i.wa || i.tel ? '<button class="btn" id="linkP">🔗 Copiar link api.whatsapp</button>' : ''}${i.wa ? '<button class="btn" id="sendP">Abrir no WhatsApp</button>' : ''}${(i.wa || i.tel) && S.wa?.state === 'conectado' ? '<button class="btn gold" id="sendG">📤 Enviar pelo LeadMiner</button>' : ''}</div>
         ${l.wa?.out || l.wa?.in || l.wa?.link ? `<div class="wabox" style="margin-top:10px">${l.wa.link ? `🔗 link copiado ${esc(fmtTs(l.wa.link))}<br>` : ''}${l.ack ? ackLine(l.ack) : l.wa.out ? `📤 você mandou ${esc(fmtTs(l.wa.out))}<br>` : ''}${l.wa.in ? `💬 <b>respondeu ${esc(fmtTs(l.wa.in))}:</b> ${esc(l.wa.text || '')}` : ''}</div>` : ''}</div>
       <div class="sec"><h5>🧠 Análise com Claude</h5>
         <input class="focus" id="aiFocus" placeholder="Foco opcional (ex: vendo tráfego pago, vendo site…)">
@@ -438,17 +445,29 @@ function openLead(key) {
   const sendG = $('#sendG'); if (sendG) sendG.onclick = async () => {
     if (!confirm('Enviar agora esta mensagem pelo seu WhatsApp?\n\n' + $('#pitch').value)) return;
     sendG.disabled = true; sendG.textContent = 'Enviando…';
-    try { const out = await api('POST', '/api/wa/send', { key, text: $('#pitch').value }); S.leads.set(key, out); toast('📤 Enviado'); openLead(key); } catch (er) { toast('Erro: ' + er.message); sendG.disabled = false; sendG.textContent = '📤 Enviar pelo Garimpo'; }
+    try { const out = await api('POST', '/api/wa/send', { key, text: $('#pitch').value }); S.leads.set(key, out); toast('📤 Enviado'); openLead(key); } catch (er) { toast('Erro: ' + er.message); sendG.disabled = false; sendG.textContent = '📤 Enviar pelo LeadMiner'; }
   };
   const sendP = $('#sendP'); if (sendP) sendP.onclick = () => window.open(waLink(l, $('#pitch').value), '_blank', 'noopener');
   $('#pitch').oninput = () => { const w = $('#waBtn'); if (i.wa) w.href = waLink(l, $('#pitch').value); };
   $$('#pipesel button').forEach(b => b.onclick = async () => {
+    const prev = l.pipeline;
     $$('#pipesel button').forEach(x => x.classList.toggle('on', x === b)); l.pipeline = b.dataset.p;
-    await api('PATCH', '/api/leads/' + encodeURIComponent(key), { pipeline: b.dataset.p });
-    if (b.dataset.p === 'fechado') { boom(); toast('💰 Fechou! Bora pro próximo.'); }
+    try {
+      await api('PATCH', '/api/leads/' + encodeURIComponent(key), { pipeline: b.dataset.p });
+      if (b.dataset.p === 'fechado') { boom(); toast('💰 Fechou! Bora pro próximo.'); }
+      renderSoft();
+    } catch (er) {
+      l.pipeline = prev;
+      $$('#pipesel button').forEach(x => x.classList.toggle('on', x.dataset.p === prev));
+      toast('Erro: ' + er.message);
+    }
   });
-  $('#cliBtn').onclick = async () => { const v = !l.client; const out = await api('PATCH', '/api/leads/' + encodeURIComponent(key), { client: v }); S.leads.set(key, out); toast(v ? '🛡 Agora é seu cliente: veja na Blindagem' : 'Removido dos clientes'); openLead(key); renderSoft(); };
-  let nt; $('#notes').oninput = e => { clearTimeout(nt); nt = setTimeout(() => api('PATCH', '/api/leads/' + encodeURIComponent(key), { notes: e.target.value }), 600); };
+  $('#cliBtn').onclick = async () => {
+    const v = !l.client;
+    try { const out = await api('PATCH', '/api/leads/' + encodeURIComponent(key), { client: v }); S.leads.set(key, out); toast(v ? '🛡 Agora é seu cliente: veja na Blindagem' : 'Removido dos clientes'); openLead(key); renderSoft(); }
+    catch (er) { toast('Erro: ' + er.message); }
+  };
+  let nt; $('#notes').oninput = e => { clearTimeout(nt); nt = setTimeout(() => api('PATCH', '/api/leads/' + encodeURIComponent(key), { notes: e.target.value }).catch(er => toast('Erro: ' + er.message)), 600); };
   $('#aiBtn').onclick = async () => {
     S.aiBusy.add(key); $('#aiBtn').disabled = true;
     $('#aiOut').innerHTML = '<div class="aibox"><div class="thinking"><i></i><i></i><i></i>Claude está pensando…</div></div>';
@@ -515,7 +534,7 @@ $('#cityIn').oninput = () => {
   }, 180);
 };
 function drawAc() { const el = $('#acList'); el.hidden = !acItems.length; el.innerHTML = acItems.map((c, i) => `<button type="button" data-ci="${i}" class="${i === acI ? 'on' : ''}">📍 ${esc(c.label)}</button>`).join(''); }
-$('#acList').onmousedown = e => { const b = e.target.closest('[data-ci]'); if (b) pickCity(acItems[+b.dataset.ci]); };
+$('#acList').onmousedown = e => { e.preventDefault(); const b = e.target.closest('[data-ci]'); if (b) pickCity(acItems[+b.dataset.ci]); };
 $('#cityIn').onkeydown = e => {
   if ($('#acList').hidden) return;
   if (e.key === 'ArrowDown') { acI = Math.min(acItems.length - 1, acI + 1); drawAc(); e.preventDefault(); }
@@ -602,7 +621,7 @@ function connect() {
   es.onerror = () => setEngineConn(false);
 }
 function setEngine(a) { S.engAlive = !!a; if (S.cloud) { $('#engDot').className = 'dot ' + (S.sbOk ? 'on' : 'off'); $('#engTxt').textContent = S.sbOk ? 'nuvem · Supabase' : 'Supabase off'; return; } $('#engDot').className = 'dot ' + (a ? 'on' : 'off'); $('#engTxt').textContent = a ? 'motor online' : 'motor offline'; }
-function setEngineConn(ok) { if (ok) setEngine(S.engAlive); else { $('#engDot').className = 'dot off'; $('#engTxt').textContent = 'garimpo offline'; } }
+function setEngineConn(ok) { if (ok) setEngine(S.engAlive); else { $('#engDot').className = 'dot off'; $('#engTxt').textContent = 'leadminer offline'; } }
 
 async function boot() {
   buildKpis();
@@ -613,9 +632,9 @@ async function boot() {
     loadWa();
     setEngine(st.engine); $('#aiDot').className = 'dot ' + (st.claude ? 'on' : 'off');
     const run = st.hunts.find(h => h.status === 'rodando'); if (run) S.hunt = String(run.id);
-  } catch (e) { toast('Servidor do Garimpo não respondeu'); }
+  } catch (e) { toast('Servidor do LeadMiner não respondeu'); }
   renderAll(); setTimeout(() => fitMap(true), 300);
-  feedLine({ t: new Date().toLocaleTimeString('pt-BR'), text: S.cloud ? '☁ Painel na nuvem conectado ao Supabase.' : '◉ Garimpo pronto. Monte uma caçada à esquerda.', tone: 'stage' });
+  feedLine({ t: new Date().toLocaleTimeString('pt-BR'), text: S.cloud ? '☁ Painel na nuvem conectado ao Supabase.' : '◉ LeadMiner pronto. Monte uma caçada à esquerda.', tone: 'stage' });
   if (S.cloud) {
     setInterval(async () => {
       try {
@@ -707,6 +726,12 @@ map.on('mouseup', e => {
   inside.forEach(x => remove ? S.bsel.delete(x.name) : S.bsel.add(x.name));
   drawBairros(); toast(`${inside.length} bairro${inside.length > 1 ? 's' : ''} ${remove ? 'desmarcado' : 'marcado'}${inside.length > 1 ? 's' : ''}`);
 });
+addEventListener('mouseup', () => {
+  if (!boxStart) return;
+  boxStart = null;
+  if (boxRect) { map.removeLayer(boxRect); boxRect = null; }
+  if (!S.boxMode) map.dragging.enable();
+});
 $('#bq').oninput = e => { S.bq = e.target.value; drawBairros(); };
 $('#bAll').onclick = () => { S.bairros.filter(b => !S.bq || b.name.toLowerCase().includes(S.bq.toLowerCase())).forEach(b => S.bsel.add(b.name)); drawBairros(); };
 $('#bNone').onclick = () => { S.bairros.filter(b => !S.bq || b.name.toLowerCase().includes(S.bq.toLowerCase())).forEach(b => S.bsel.delete(b.name)); drawBairros(); };
@@ -772,7 +797,7 @@ function renderShield() {
   $('#sgrid').innerHTML = cl.map(l => {
     const d = l.data, i = l.intel, [cls, lbl, col] = shieldOf(i.score), h = l.history || [], f = h[0], z = h[h.length - 1];
     const opp = i.why.filter(w => w.k === 'opp').sort((a, b) => b.pts - a.pts), cap = i.why.filter(w => w.k === 'cap');
-    const rk = rankInBairro(l), dRev = f && z ? z.reviews - f.reviews : 0, dRat = f && z ? +(z.rating - f.rating).toFixed(1) : 0, dSc = f && z ? z.score - f.score : 0;
+    const rk = rankInBairro(l), dRev = f && z ? (z.reviews || 0) - (f.reviews || 0) : 0, dRat = f && z ? +((z.rating || 0) - (f.rating || 0)).toFixed(1) : 0, dSc = f && z ? (z.score || 0) - (f.score || 0) : 0;
     return `<article class="cc ${cls}" data-cli="${esc(l.key)}">
       <div class="top"><div class="ph"${bgStyle(d.thumbnail)}></div>
         <div style="min-width:0"><h4>${esc(d.title)}</h4><div class="sub">${esc(d.category || '')}${bairroOf(l) ? ' · 🏘 ' + esc(bairroOf(l)) : ''}</div>${stars(l)}</div>
@@ -784,11 +809,11 @@ function renderShield() {
       <div><h6>Evolução</h6>
         <div class="stat"><span>Exposição</span><b class="${dSc < 0 ? 'up' : dSc > 0 ? 'down' : ''}">${i.score}${dSc ? ` (${dSc > 0 ? '+' : ''}${dSc})` : ''}</b></div>
         <div class="stat"><span>Avaliações</span><b class="${dRev > 0 ? 'up' : dRev < 0 ? 'down' : ''}">${fmt(i.reviews)}${dRev ? ` (${dRev > 0 ? '+' : ''}${dRev})` : ''}</b></div>
-        <div class="stat"><span>Nota</span><b class="${dRat > 0 ? 'up' : dRat < 0 ? 'down' : ''}">${i.reviews ? i.rating.toFixed(1) : '—'}${dRat ? ` (${dRat > 0 ? '+' : ''}${dRat})` : ''}</b></div>
+        <div class="stat"><span>Nota</span><b class="${dRat > 0 ? 'up' : dRat < 0 ? 'down' : ''}">${i.reviews ? Number(i.rating || 0).toFixed(1) : '—'}${dRat ? ` (${dRat > 0 ? '+' : ''}${dRat})` : ''}</b></div>
         ${rk ? `<div class="stat"><span>No bairro</span><b>#${rk.pos} de ${rk.n}</b></div>` : ''}
         <div class="stat"><span>Checagens</span><b>${h.length}${z ? ' · ' + esc(z.ts.slice(8, 10) + '/' + z.ts.slice(5, 7)) : ''}</b></div>
         ${spark(h, 'reviews', 'var(--cyan)')}
-        ${rk && rk.pos > 1 ? `<div class="sub" style="margin-top:6px">Líder no bairro: <b style="color:var(--ink)">${esc(rk.top.data.title)}</b> (★ ${rk.top.intel.rating.toFixed(1)}, ${fmt(rk.top.intel.reviews)})</div>` : ''}
+        ${rk && rk.pos > 1 ? `<div class="sub" style="margin-top:6px">Líder no bairro: <b style="color:var(--ink)">${esc(rk.top.data.title)}</b> (★ ${Number(rk.top.intel.rating || 0).toFixed(1)}, ${fmt(rk.top.intel.reviews)})</div>` : ''}
       </div></div>
       <div class="bot"><button class="btn" data-recheck="${esc(l.key)}">↻ Re-checar</button><button class="btn" data-open="${esc(l.key)}">Abrir ficha</button>
         <button class="btn ai" data-plan="${esc(l.key)}">🧠 Plano de blindagem</button><button class="btn" data-uncli="${esc(l.key)}" style="margin-left:auto">Remover</button></div></article>`;
@@ -858,9 +883,10 @@ const EVLBL = { conectado: ['conectou', 'ok'], desconectado: ['caiu', 'bad'], re
   'device.reachout_timelock': ['RESTRICAO de conversas novas', 'bad'] };
 function renderWaHealth() {
   const w = S.wa, st = w && w.stats; if (!st) return;
-  const since = st.connected_since ? Math.max(0, Date.now() - Date.parse(st.connected_since)) : 0, hrs = Math.floor(since / 3600000), mins = Math.floor(since % 3600000 / 60000);
+  const parsedSince = st.connected_since ? Date.parse(st.connected_since) : NaN;
+  const since = Number.isFinite(parsedSince) ? Math.max(0, Date.now() - parsedSince) : 0, hrs = Math.floor(since / 3600000), mins = Math.floor(since % 3600000 / 60000);
   $('#hProv').textContent = '· ' + (st.provider === 'gowa' ? 'Go WhatsApp' : 'Evolution');
-  $('#hStats').innerHTML = [['Conectado há', st.connected_since ? (hrs ? hrs + 'h ' : '') + mins + 'min' : '—'], ['Quedas (24h)', st.drops_24h], ['Respostas (24h)', st.msgs_in_24h],
+  $('#hStats').innerHTML = [['Conectado há', Number.isFinite(parsedSince) ? (hrs ? hrs + 'h ' : '') + mins + 'min' : '—'], ['Quedas (24h)', st.drops_24h], ['Respostas (24h)', st.msgs_in_24h],
     ['Entregues (24h)', st.sent_24h ? `${st.delivered_24h}/${st.sent_24h}` : '—'], ['Lidas (24h)', st.sent_24h ? st.read_24h : '—'],
     ['Medindo desde', st.monitoring_since ? fmtTs(st.monitoring_since) : '—']].map(([a, b]) => `<div class="sk"><small>${a}</small><b style="font-size:18px">${esc(String(b))}</b></div>`).join('');
   $('#hEvents').innerHTML = (st.events || []).length ? st.events.map(e => { const m = EVLBL[e.kind] || [e.kind, '']; return `<div class="hev"><span>${esc(fmtTs(e.ts))}</span><b class="${m[1]}">${esc(m[0])}</b><span>${esc(e.detail || '')}</span></div>`; }).join('')
@@ -1004,9 +1030,9 @@ async function pollConn() {
 function showTerms() {
   const m = $('#modal');
   m.innerHTML = `<div class="box" style="max-height:88vh;overflow:auto"><h2>⚖️ Aviso importante</h2>
-    <p>O Garimpo é um software livre, entregue <b>como está, sem garantia</b>. Leia antes de usar:</p>
+    <p>O LeadMiner é um software livre, entregue <b>como está, sem garantia</b>. Leia antes de usar:</p>
     <ul class="terms">
-      <li><b>WhatsApp não oficial.</b> A conexão usa um cliente de código aberto que <b>não é aprovado pelo WhatsApp</b>. O WhatsApp pode derrubar a sessão, restringir ou <b>banir o número</b>. Se isso acontecer, <b>nem o Garimpo nem os autores dos componentes têm culpa ou responsabilidade</b>. Use um número que você aceita arriscar, comece devagar (20 a 30 por dia) e respeite quem pedir para parar.</li>
+      <li><b>WhatsApp não oficial.</b> A conexão usa um cliente de código aberto que <b>não é aprovado pelo WhatsApp</b>. O WhatsApp pode derrubar a sessão, restringir ou <b>banir o número</b>. Se isso acontecer, <b>nem o LeadMiner nem os autores dos componentes têm culpa ou responsabilidade</b>. Use um número que você aceita arriscar, comece devagar (20 a 30 por dia) e respeite quem pedir para parar.</li>
       <li><b>O ideal é usar o WhatsApp oficial</b> (WhatsApp Business Platform, a API da Meta), que tem custo e regras de modelos de mensagem, mas é o único caminho autorizado e seguro para volume.</li>
       <li><b>Google Maps.</b> Coletar dados do Google Maps pode contrariar os termos do Google. Seu IP pode ser bloqueado. Use com moderação.</li>
       <li><b>LGPD e mensagens frias.</b> Você é o responsável por ter base legal, oferecer descadastro e cumprir as leis do seu país sobre contato comercial. Isto não é aconselhamento jurídico.</li>
@@ -1036,7 +1062,7 @@ function onboard() {
 async function showSupport() {
   let d; try { d = await api('GET', '/api/support'); } catch (e) { return; }
   const m = $('#modal');
-  m.innerHTML = `<div class="box"><div style="width:100%;text-align:center"><div style="font-size:42px">☕</div><h2>Gostou do Garimpo?</h2>
+  m.innerHTML = `<div class="box"><div style="width:100%;text-align:center"><div style="font-size:42px">☕</div><h2>Gostou do LeadMiner?</h2>
     <p>Ele é grátis e vai continuar grátis. Se te ajudou a achar clientes, um Pix de qualquer valor me ajuda a manter e melhorar. Se quiser me pagar um café, sou muito grato. 💚</p>
     <img src="/pix.svg" alt="QR Code do Pix" width="190" height="190" style="display:block;margin:12px auto 0;border-radius:12px;image-rendering:pixelated;background:#fff">
     <div style="opacity:.7;font-size:12px;margin-top:6px">Aponte a câmera do app do seu banco para o QR Code</div>
@@ -1077,7 +1103,7 @@ function showUpdate() {
   m.innerHTML = `<div class="box"><div style="width:100%"><h2>⬆ Atualização disponível</h2>
     <p>Você está na versão <b>${esc(u.local || '?')}</b>${u.date ? ' (' + esc(u.date) + ')' : ''}. O que há de novo:</p>
     <ul class="terms" data-noi18n>${(u.changes || []).map(c => `<li>${esc(c)}</li>`).join('') || '<li>…</li>'}</ul>
-    ${u.dirty ? '<p style="color:var(--hot)">Você alterou arquivos do Garimpo. Atualize pelo terminal: <code>git pull</code></p>' : '<p style="opacity:.75;font-size:12.5px">O Garimpo baixa a versão nova, confere os componentes e reinicia sozinho. Seus leads e configurações ficam como estão. Se o WhatsApp estiver conectado, ele reconecta em instantes.</p>'}
+    ${u.dirty ? '<p style="color:var(--hot)">Você alterou arquivos do LeadMiner. Atualize pelo terminal: <code>git pull</code></p>' : '<p style="opacity:.75;font-size:12.5px">O LeadMiner baixa a versão nova, confere os componentes e reinicia sozinho. Seus leads e configurações ficam como estão. Se o WhatsApp estiver conectado, ele reconecta em instantes.</p>'}
     <div id="updStep" style="min-height:20px;font-size:13px;color:var(--gold)"></div>
     <div class="row"><button class="btn" id="updLater" type="button">Depois</button>
       <button class="btn gold" id="updGo" type="button" ${u.dirty ? 'disabled' : ''}>Atualizar agora</button></div></div></div>`;
@@ -1094,7 +1120,7 @@ function showUpdate() {
         const j = await r.json();
         if (j.error) { $('#updStep').textContent = j.error; $('#updLater').disabled = false; $('#updGo').disabled = false; $('#updGo').textContent = 'Tentar de novo'; return; }
         if (down || (j.local && j.local !== before) || (Date.now() - t0 > 25000 && !j.busy)) { location.reload(); return; }
-      } catch (e) { down = true; $('#updStep').textContent = 'Reiniciando o Garimpo…'; }
+      } catch (e) { down = true; $('#updStep').textContent = 'Reiniciando o LeadMiner…'; }
     }
     $('#updStep').textContent = 'Demorou mais que o normal. Recarregue a página ou rode ./garimpo start.';
   };
