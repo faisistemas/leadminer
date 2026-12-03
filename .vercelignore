@@ -1,0 +1,17 @@
+data/
+gateway/
+vendor/
+supabase/
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.*
+__pycache__/
+*.pyc
+install.py
+install.sh
+garimpo
+Garimpo.command
+garimpo.py
+*.md

@@ -601,21 +601,35 @@ function connect() {
   es.onopen = () => setEngineConn(true);
   es.onerror = () => setEngineConn(false);
 }
-function setEngine(a) { S.engAlive = !!a; $('#engDot').className = 'dot ' + (a ? 'on' : 'off'); $('#engTxt').textContent = a ? 'motor online' : 'motor offline'; }
+function setEngine(a) { S.engAlive = !!a; if (S.cloud) { $('#engDot').className = 'dot ' + (S.sbOk ? 'on' : 'off'); $('#engTxt').textContent = S.sbOk ? 'nuvem · Supabase' : 'Supabase off'; return; } $('#engDot').className = 'dot ' + (a ? 'on' : 'off'); $('#engTxt').textContent = a ? 'motor online' : 'motor offline'; }
 function setEngineConn(ok) { if (ok) setEngine(S.engAlive); else { $('#engDot').className = 'dot off'; $('#engTxt').textContent = 'garimpo offline'; } }
 
 async function boot() {
   buildKpis();
   try {
     const st = await api('GET', '/api/state');
+    S.cloud = !!st.cloud; S.sbOk = st.supabase !== false;
     st.hunts.forEach(h => S.hunts.set(h.id, h)); st.leads.forEach(l => S.leads.set(l.key, l)); (st.sweeps || []).forEach(x => S.sweeps.set(x.id, x)); S.pipeline = st.pipeline;
     loadWa();
     setEngine(st.engine); $('#aiDot').className = 'dot ' + (st.claude ? 'on' : 'off');
     const run = st.hunts.find(h => h.status === 'rodando'); if (run) S.hunt = String(run.id);
   } catch (e) { toast('Servidor do Garimpo não respondeu'); }
   renderAll(); setTimeout(() => fitMap(true), 300);
-  feedLine({ t: new Date().toLocaleTimeString('pt-BR'), text: '◉ Garimpo pronto. Monte uma caçada à esquerda.', tone: 'stage' });
-  connect();
+  feedLine({ t: new Date().toLocaleTimeString('pt-BR'), text: S.cloud ? '☁ Painel na nuvem conectado ao Supabase.' : '◉ Garimpo pronto. Monte uma caçada à esquerda.', tone: 'stage' });
+  if (S.cloud) {
+    setInterval(async () => {
+      try {
+        const st = await api('GET', '/api/state');
+        S.sbOk = st.supabase !== false; setEngine(st.engine);
+        st.hunts.forEach(h => S.hunts.set(h.id, h));
+        st.leads.forEach(l => S.leads.set(l.key, l));
+        (st.sweeps || []).forEach(x => S.sweeps.set(x.id, x));
+        renderSoft();
+      } catch (e) {}
+    }, 15000);
+  } else {
+    connect();
+  }
 }
 boot();
 

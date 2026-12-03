@@ -1,0 +1,17 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/index.py": {
+      "excludeFiles": "{data/**,gateway/**,vendor/**,supabase/**,*.db*,__pycache__/**}"
+    }
+  },
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "/api/index?__path=/api/:path*" },
+    { "source": "/diagnostico/:path*", "destination": "/api/index?__path=/diagnostico/:path*" },
+    { "source": "/", "destination": "/web/index.html" },
+    { "source": "/app.css", "destination": "/web/app.css" },
+    { "source": "/app.js", "destination": "/web/app.js" },
+    { "source": "/i18n.js", "destination": "/web/i18n.js" },
+    { "source": "/pix.svg", "destination": "/web/pix.svg" }
+  ]
+}

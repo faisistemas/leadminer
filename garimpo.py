@@ -14,6 +14,7 @@ import unicodedata, urllib.error, urllib.parse, urllib.request
 import base64, hmac, secrets, webbrowser
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import diag
+import supabase_store
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -24,6 +25,7 @@ for _stream in (sys.stdout, sys.stderr):
         pass
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+supabase_store.load_dotenv()
 WEB = os.path.join(ROOT, "web")
 KIT = os.path.join(ROOT, "vendor", "kit")
 DB_PATH = os.path.join(ROOT, "data", "garimpo.db")
@@ -135,11 +137,16 @@ with _db_lock:
     CONN.commit()
 
 
+_sb_dirty = threading.Event()
+
+
 def q(sql, args=(), one=False):
     with _db_lock:
         cur = CONN.execute(sql, args)
         rows = cur.fetchall()
         CONN.commit()
+    if sql.lstrip()[:6].upper() in ("INSERT", "UPDATE", "DELETE", "REPLAC"):
+        _sb_dirty.set()
     return (rows[0] if rows else None) if one else rows
 
 
@@ -1116,6 +1123,7 @@ def wa_save(cfg):
         os.chmod(SETTINGS_PATH, 0o600)  # a API key fica só para o seu usuário
     except OSError:
         pass
+    _sb_dirty.set()
 
 
 def wa_ready(cfg=None):
@@ -2065,7 +2073,8 @@ class H(BaseHTTPRequestHandler):
             leads = all_leads()
             sweeps = [sweep_out(r) for r in q("SELECT * FROM sweeps ORDER BY hunt_id, idx")]
             return self.send(200, {"hunts": hunts, "leads": leads, "sweeps": sweeps, "engine": engine_alive(),
-                                   "claude": bool(CLAUDE and os.path.exists(CLAUDE)), "pipeline": PIPELINE})
+                                   "claude": bool(CLAUDE and os.path.exists(CLAUDE)), "pipeline": PIPELINE,
+                                   "cloud": False, "supabase": supabase_store.is_configured()})
         if p == "/api/update":
             if qs.get("check") and time.time() - UPDATE["checked"] > 60 and not UPDATE["busy"]:
                 update_check()
@@ -2453,6 +2462,28 @@ class QuietServer(ThreadingHTTPServer):
         super().handle_error(request, client_address)
 
 
+def supabase_sync_worker():
+    """Sincroniza SQLite + settings sanitizadas com o Supabase em segundo plano."""
+    if not supabase_store.is_configured():
+        return
+    time.sleep(2)
+    try:
+        res = supabase_store.sync_from_sqlite(DB_PATH, SETTINGS_PATH)
+        log(f"Supabase: sincronização inicial concluída ({res.get('leads', 0)} leads)")
+    except Exception as e:
+        log(f"Supabase: erro na sincronização inicial: {e}")
+    while True:
+        _sb_dirty.wait(timeout=30)
+        if not _sb_dirty.is_set():
+            continue
+        time.sleep(1.5)
+        _sb_dirty.clear()
+        try:
+            supabase_store.sync_from_sqlite(DB_PATH, SETTINGS_PATH)
+        except Exception as e:
+            log(f"Supabase: erro na sincronização: {e}")
+
+
 def main():
     rescore()
     threading.Thread(target=poller, daemon=True).start()
@@ -2463,6 +2494,7 @@ def main():
     threading.Thread(target=engine_watch, daemon=True).start()
     threading.Thread(target=ensure_engine, daemon=True).start()
     threading.Thread(target=update_watch, daemon=True).start()
+    threading.Thread(target=supabase_sync_worker, daemon=True).start()
     if os.environ.get("GARIMPO_OPEN") == "1":
         threading.Timer(1.5, lambda: webbrowser.open(f"http://localhost:{PORT}")).start()
     srv = QuietServer(("127.0.0.1", PORT), H)
